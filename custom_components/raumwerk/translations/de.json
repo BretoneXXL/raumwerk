@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Raumwerk",
+        "description": "Fügt der Seitenleiste das Raumwerk-Dashboard hinzu. Räume und Geräte wählst du beim ersten Öffnen aus."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Raumwerk ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sichtbarkeit",
+        "description": "Wer darf das Dashboard sehen?",
+        "data": {
+          "admin_only": "Nur Administratoren"
+        }
+      }
+    }
+  }
+}

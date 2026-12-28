@@ -1,0 +1,76 @@
+# Raumwerk
+
+Ein Home-Assistant-Dashboard, das nur zeigt, was du ausgewählt hast. Etagen, Räume und Geräte kommen aus Home Assistant, die Entscheidung darüber triffst du.
+
+Ab Home Assistant 2024.11. Oberfläche auf Deutsch. Keine externen Dienste.
+
+## Installation
+
+**Mit HACS**
+
+1. HACS → Menü oben rechts → Benutzerdefinierte Repositories.
+2. `https://github.com/BretoneXXL/raumwerk` mit dem Typ **Integration** hinzufügen, dann Raumwerk herunterladen.
+3. Home Assistant neu starten und unten bei Schritt 3 weitermachen.
+
+**Von Hand**
+
+1. Den Ordner `custom_components/raumwerk` nach `/config/custom_components/raumwerk` kopieren (z. B. mit dem Samba- oder dem Dateieditor-Add-on).
+2. Home Assistant neu starten.
+3. Einstellungen → Geräte & Dienste → Integration hinzufügen → **Raumwerk**.
+4. In der Seitenleiste **Raumwerk** öffnen. Der Assistent startet von selbst.
+
+Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit Etagen.
+
+## So funktioniert es
+
+**Einrichtung.** Erst Räume wählen, dann Geräte ohne Raum zuordnen, dann Raum für Raum die Geräte. Vorgeschlagen ist, was sich bedienen lässt oder das Raumklima misst. Über „Funktionen“ lässt sich je Gerät festlegen, welche Entitäten erscheinen. Jeder Schritt wird sofort gespeichert.
+
+**Haus.** Etagen sind nach Innen- und Außenbereich getrennt, offen ist immer nur eine. Jeder Raum ist ein kleines Fenster, das leuchtet, wenn dort Licht brennt. Welche Etage wohin gehört, legst du in der Einrichtung oder unter Einstellungen → Räume fest; der Vorschlag richtet sich nach den Namen. Räume ohne Etage ordnest du einzeln zu.
+
+**Reiter.** Saugroboter und Energie erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, beziehungsweise das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor.
+
+**Energie.** Momentanwerte für Haus, Solar, Netz und Speicher, Verlauf (heute, 7 und 30 Tage, auch als Tabelle) und Verbraucher. Verlauf und Summen kommen aus dem Energie-Dashboard von Home Assistant. Leistungssensoren, die dort fehlen, wählst du unter Einstellungen → Energie.
+
+- Vorzeichen wie in Home Assistant: Netz positiv = Bezug, Speicher positiv = Entladen. Für eigene Sensoren lässt es sich umkehren.
+- Der Hausverbrauch wird aus Netz, Solar und Speicher berechnet, solange kein eigener Zähler gewählt ist. Fehlt eine Quelle, bleibt der Wert leer.
+
+**Neue Geräte.** Was in Home Assistant hinzukommt, bleibt unsichtbar und erscheint unter Einstellungen → Neu entdeckt, mit Zähler in der Navigation. Geräte in abgewählten Räumen melden sich nicht.
+
+**Saugroboter.** Karte (Zoom, Ziehen), Räume, Saugkraft, Optionen, Verschleiß. Automationen, Skripte, Szenen und Roboter-Programme, die den Roboter verwenden, werden gefunden; du wählst aus, welche erscheinen. Vier Vorlagen legen neue Automationen direkt in Home Assistant an.
+
+- Die Karte braucht eine `image`- oder `camera`-Entität. Liefert eine andere Integration die Karte, lässt sie sich über das Ebenen-Symbol wählen.
+- Einzelne Räume reinigen geht mit Robotern, die `vacuum.clean_area` unterstützen und deren Kartenräume in Home Assistant Räumen zugeordnet sind. Für andere Roboter: Skript oder Roboter-Programm in die Automationsliste aufnehmen.
+
+**Rechte.** Auswählen und Anlegen dürfen nur Administratoren, bedienen alle. Unter Geräte & Dienste → Raumwerk → Konfigurieren lässt sich das Panel auf Administratoren beschränken. Raumwerk blendet aus, es sperrt nicht: Ausgeblendete Geräte bleiben in Home Assistant erreichbar.
+
+**Speicherort.** `/config/.storage/raumwerk.config`. Die Raumzuordnung aus dem Assistenten gilt nur in Raumwerk; bekommt das Gerät später in Home Assistant einen Raum, zählt dieser.
+
+## Entwicklung
+
+Kein Build-Schritt. Demo mit simuliertem Haus:
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Dann http://localhost:8765/demo/ öffnen (`?dunkel` Dunkelmodus, `?gast` ohne Adminrechte, `?ohneenergie` ohne Energiedaten).
+
+```bash
+python3 -m unittest discover tests
+```
+
+| Datei | Aufgabe |
+|---|---|
+| `__init__.py`, `store.py` | Speicher, Websocket, Panel |
+| `frontend/model.js` | Registries → Etagen, Räume, Geräte; erkennt Neues |
+| `frontend/raumwerk.js` | Navigation, Aktionen, Hausansicht |
+| `frontend/setup.js` | Assistent und Einstellungen |
+| `frontend/energy.js` | Energie-Seite und ihre Einstellungen |
+| `frontend/vacuum.js` | Saugroboter-Seite, Automationsvorlagen |
+| `frontend/tiles.js`, `styles.js`, `util.js` | Kacheln, Gestaltung, Werkzeuge |
+
+Die Idee eines Dashboards aus den Räumen von Home Assistant stammt von [HausPanel](https://github.com/alpacalabs-de/hauspanel) (MIT). Der Code ist eigenständig.
+
+## Lizenz
+
+[MIT](LICENSE). Die Icons in `demo/icons.js` sind [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0) und werden nicht mit installiert.

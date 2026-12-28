@@ -1,0 +1,157 @@
+// Simuliertes Home Assistant für die Entwicklung. Nichts hiervon wird installiert.
+import ICONS from "./icons.js";
+
+customElements.define("ha-icon", class extends HTMLElement {
+  static observedAttributes = ["icon"];
+  attributeChangedCallback() {
+    this.shadowRoot || this.attachShadow({ mode: "open" });
+    const n = this.getAttribute("icon").replace("mdi:", "");
+    if (!ICONS[n]) console.warn("Icon fehlt:", n);
+    this.shadowRoot.innerHTML = `<svg viewBox="0 0 24 24" style="width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);fill:currentColor;display:block"><path d="${ICONS[n] || ""}"/></svg>`;
+  }
+});
+
+const floors = { og: ["Obergeschoss", 1], eg: ["Erdgeschoss", 0], ug: ["Keller", -1], grund: ["Grundstück", 0] };
+const areas = {
+  wohnen: ["Wohnzimmer", "eg", "mdi:sofa"], kueche: ["Küche", "eg", "mdi:fridge"], flur: ["Flur", "eg", "mdi:door"], bad: ["Gästebad", "eg", "mdi:shower"],
+  schlafen: ["Schlafzimmer", "og", "mdi:bed"], kind: ["Kinderzimmer", "og", "mdi:teddy-bear"], buero: ["Arbeitszimmer", "og", "mdi:desk"],
+  hobby: ["Hobbyraum", "ug", "mdi:hammer"], technik: ["Technikraum", "ug", "mdi:water-boiler"], garten: ["Garten", "grund", "mdi:tree"], einfahrt: ["Einfahrt", "grund", "mdi:garage"], terrasse: ["Terrasse", "grund", "mdi:flower"], abstell: ["Abstellraum", null, "mdi:door"],
+};
+const S = { entities: {}, devices: {}, states: {}, areas: {}, floors: {} };
+for (const [id, [name, level]] of Object.entries(floors)) S.floors[id] = { floor_id: id, name, level };
+for (const [id, [name, floor_id, icon]] of Object.entries(areas)) S.areas[id] = { area_id: id, name, floor_id, icon };
+const T = "2026-12-28T07:10:00Z";
+function dev(id, name, area, maker, ents, extra = {}) {
+  S.devices[id] = { id, name, area_id: area, manufacturer: maker, model: "", ...extra };
+  for (const [eid, state, attributes = {}, reg = {}] of ents) {
+    S.entities[eid] = { entity_id: eid, device_id: id, area_id: null, platform: "demo", ...reg };
+    S.states[eid] = { entity_id: eid, state, attributes: { friendly_name: name, ...attributes }, last_changed: T };
+  }
+}
+const lamp = (id, name, area, pct) => dev(`l_${id}`, name, area, "Hue", [[`light.${id}`, pct ? "on" : "off", { brightness: pct ? Math.round(pct * 2.55) : null, supported_color_modes: ["brightness"] }]]);
+const thermo = (id, name, area, now, soll, act) => dev(`t_${id}`, name, area, "tado°", [
+  [`climate.${id}`, "heat", { temperature: soll, current_temperature: now, hvac_modes: ["off", "heat", "auto"], hvac_action: act, min_temp: 5, max_temp: 25, target_temp_step: 0.5 }],
+  [`sensor.${id}_feuchte`, String(40 + (now % 7) * 2 | 0), { device_class: "humidity", unit_of_measurement: "%", friendly_name: `${name} Luftfeuchte` }],
+  [`sensor.${id}_ventil`, "34", { unit_of_measurement: "%", friendly_name: `${name} Ventilöffnung` }],
+]);
+const shade = (id, name, area, pos, dc = "shutter") => dev(`c_${id}`, name, area, "Shelly", [[`cover.${id}`, pos ? "open" : "closed", { current_position: pos, supported_features: 15, device_class: dc }], [`sensor.${id}_power`, "0", { device_class: "power", unit_of_measurement: "W", friendly_name: `${name} Leistung` }]]);
+const contact = (id, name, area, open) => dev(`w_${id}`, name, area, "Aqara", [[`binary_sensor.${id}`, open ? "on" : "off", { device_class: "window" }], [`sensor.${id}_bat`, "88", { device_class: "battery", unit_of_measurement: "%" }, { entity_category: "diagnostic" }]]);
+lamp("stehlampe", "Wohnzimmer Stehlampe", "wohnen", 60); lamp("decke", "Wohnzimmer Deckenlicht", "wohnen", 0); thermo("wohnen", "Wohnzimmer Thermostat", "wohnen", 21.3, 21.5, "heating"); shade("wohnen", "Wohnzimmer Rollladen", "wohnen", 70);
+contact("terrasse", "Terrassentür", "wohnen", false);
+dev("sonos", "Sonos Arc", "wohnen", "Sonos", [["media_player.wohnen", "playing", { media_title: "Morgenlicht", media_artist: "Demo-Ensemble", volume_level: 0.28, supported_features: 63 }], ["number.sonos_bass", "2", { friendly_name: "Sonos Arc Bass" }]]);
+dev("plug_tv", "TV-Steckdose", "wohnen", "Shelly", [["switch.tv", "on"], ["sensor.tv_power", "84", { device_class: "power", unit_of_measurement: "W", friendly_name: "TV-Steckdose Leistung" }], ["sensor.tv_energy", "212.4", { device_class: "energy", unit_of_measurement: "kWh", friendly_name: "TV-Steckdose Energie" }]]);
+lamp("kueche", "Küche Arbeitsplatte", "kueche", 90); thermo("kueche", "Küche Thermostat", "kueche", 20.6, 20, "idle"); contact("kueche", "Küche Fenster", "kueche", true);
+dev("spuel", "Geschirrspüler", "kueche", "Bosch", [["sensor.spueler_status", "Läuft", { friendly_name: "Geschirrspüler Status" }], ["sensor.spueler_rest", "42", { unit_of_measurement: "min", friendly_name: "Geschirrspüler Restzeit" }]]);
+lamp("flur", "Flur Licht", "flur", 0); dev("nuki", "Haustür", "flur", "Nuki", [["lock.haustuer", "locked"], ["binary_sensor.haustuer", "off", { device_class: "door", friendly_name: "Haustür Kontakt" }]]);
+dev("pir", "Flur Bewegungsmelder", "flur", "Aqara", [["binary_sensor.flur_pir", "on", { device_class: "motion" }], ["sensor.flur_lux", "31", { device_class: "illuminance", unit_of_measurement: "lx", friendly_name: "Flur Helligkeit" }]]);
+lamp("bad", "Gästebad Spiegel", "bad", 0); thermo("bad", "Gästebad Thermostat", "bad", 19.8, 20, "idle");
+lamp("schlafen", "Schlafzimmer Nachttisch", "schlafen", 0); shade("schlafen", "Schlafzimmer Rollladen", "schlafen", 0); thermo("schlafen", "Schlafzimmer Thermostat", "schlafen", 17.9, 17, "idle");
+lamp("kind", "Kinderzimmer Mond", "kind", 20); shade("kind", "Kinderzimmer Rollladen", "kind", 0); thermo("kind", "Kinderzimmer Thermostat", "kind", 20.2, 20.5, "heating");
+lamp("buero", "Schreibtischlampe", "buero", 0); dev("airq", "Raumluftsensor", "buero", "IKEA", [["sensor.co2", "1180", { device_class: "carbon_dioxide", unit_of_measurement: "ppm", friendly_name: "Raumluftsensor CO₂" }], ["sensor.buero_t", "22.4", { device_class: "temperature", unit_of_measurement: "°C", friendly_name: "Raumluftsensor Temperatur" }]]);
+lamp("hobby", "Werkbank", "hobby", 0); dev("heiz", "Wärmepumpe", "technik", "Vaillant", [["water_heater.ww", "eco", { temperature: 50, current_temperature: 48.5 }], ["sensor.vorlauf", "34.1", { device_class: "temperature", unit_of_measurement: "°C", friendly_name: "Wärmepumpe Vorlauf" }]]);
+lamp("terrasse", "Terrasse Wandlicht", "terrasse", 45); lamp("abstell", "Abstellraum Licht", "abstell", 0); shade("garage", "Garagentor", "einfahrt", 0, "garage"); lamp("garten", "Gartenlicht", "garten", 0);
+dev("tv_box", "Apple TV", null, "Apple", [["media_player.appletv", "idle", { supported_features: 0 }]]); dev("phone", "Telefon von Demo", null, "Apple", [["sensor.phone_ssid", "Heimnetz", { friendly_name: "Telefon SSID" }]]);
+dev("wetter", "Wetterdienst", null, "Met", [["sensor.wetter_uv", "1", {}]], { entry_type: "service" });
+S.states["input_boolean.urlaub"] = { entity_id: "input_boolean.urlaub", state: "off", attributes: { friendly_name: "Urlaubsmodus" } };
+
+const P = (id, name, w) => { S.states[`sensor.${id}`] = { entity_id: `sensor.${id}`, state: String(w), attributes: { friendly_name: name, device_class: "power", unit_of_measurement: "W" } }; };
+const NO_ENERGY = location.search.includes("ohneenergie");
+if (!NO_ENERGY) {
+  P("pv_power", "Solaranlage Leistung", 1840); P("netz_power", "Stromzähler Leistung", -420); P("akku_power", "Hausspeicher Leistung", -310);
+  P("spuel_power", "Geschirrspüler Leistung", 610); P("server_power", "Netzwerkschrank Leistung", 74); P("wp_power", "Wärmepumpe Leistung", 280); P("trockner_power", "Trockner Leistung", 0);
+  S.states["sensor.akku_soc"] = { entity_id: "sensor.akku_soc", state: "68", attributes: { friendly_name: "Hausspeicher Ladestand", device_class: "battery", unit_of_measurement: "%" } };
+}
+const PREFS = { energy_sources: [
+  { type: "grid", flow_from: [{ stat_energy_from: "sensor.bezug" }], flow_to: [{ stat_energy_to: "sensor.einspeisung" }] },
+  { type: "solar", stat_energy_from: "sensor.pv_kwh", stat_rate: "sensor.pv_power" }, { type: "battery", stat_energy_from: "sensor.akku_aus", stat_energy_to: "sensor.akku_ein", stat_soc: "sensor.akku_soc", stat_rate: "sensor.akku_power" }, { type: "water", stat_energy_from: "sensor.wasser" }],
+  device_consumption: [{ stat_consumption: "sensor.wp_kwh", stat_rate: "sensor.wp_power", name: "Wärmepumpe" }, { stat_consumption: "sensor.spuel_kwh", stat_rate: "sensor.spuel_power", name: "Geschirrspüler" }, { stat_consumption: "sensor.server_kwh", stat_rate: "sensor.server_power", name: "Netzwerkschrank" }] };
+/** Erfundene, aber in sich stimmige Zähler: Solar mittags, Speicher abends, Rest aus dem Netz. */
+function stats(m) {
+  const out = {}; const step = m.period === "hour" ? 3600e3 : 86400e3; const f = m.period === "hour" ? 1 : 14;
+  for (let t = new Date(m.start_time).getTime(), i = 0; t < Date.now(); t += step, i++) {
+    const h = m.period === "hour" ? new Date(t).getHours() : 12; const wave = 0.8 + 0.35 * Math.sin(i * 1.7);
+    const sun = Math.max(0, Math.sin(((h - 6) / 12) * Math.PI)) * 2.1 * (m.period === "hour" ? 1 : 0.24 * wave); const home = (h > 16 ? 1.3 : h < 6 ? 0.35 : 0.8) * wave;
+    const net = home - sun; const bin = net < 0 ? -net * 0.5 : 0; const bout = m.period === "day" ? 0.2 : h > 17 ? Math.min(net, 0.7) : 0;
+    const row = { "sensor.pv_kwh": sun, "sensor.akku_ein": bin, "sensor.akku_aus": bout, "sensor.einspeisung": net < 0 ? -net * 0.5 : 0, "sensor.bezug": Math.max(0, net - bout), "sensor.wasser": 0.012, "sensor.wp_kwh": 0.3 * home, "sensor.spuel_kwh": h === 13 || f > 1 ? 0.08 : 0, "sensor.server_kwh": 0.074 };
+    for (const id of m.statistic_ids) (out[id] ||= []).push({ start: t, end: t + step, change: (row[id] || 0) * f });
+  }
+  return out;
+}
+
+const plan = (on) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g stroke="#3d4f56" stroke-width="4"><path fill="#a9cdd3" d="M20 20h200v140H20z"/><path fill="#c9dba9" d="M220 20h160v110H220z"/><path fill="#e5cfa0" d="M20 160h140v120H20z"/><path fill="#d9b9c4" d="M160 160h60v-30h160v150H160z"/></g><path d="M40 40h160v16H40v16h160v16H40v16h160v16H40" fill="none" stroke="#fff" stroke-width="3" opacity="${on ? 1 : 0.35}"/><circle cx="${on ? 48 : 366}" cy="${on ? 121 : 262}" r="9" fill="#15252b"/><rect x="372" y="254" width="8" height="16" fill="#0d5a65"/></svg>`)}`;
+dev("robi", "Robi", "flur", "Roborock", [
+  ["vacuum.robi", "docked", { supported_features: 4 | 8 | 16 | 32 | 512 | 8192 | 16384, fan_speed: "balanced", fan_speed_list: ["quiet", "balanced", "turbo", "max"] }],
+  ["image.robi_karte", T, { entity_picture: plan(false), friendly_name: "Robi Karte EG" }],
+  ["select.robi_mop", "mittel", { options: ["aus", "leicht", "mittel", "stark"], friendly_name: "Robi Wischintensität" }, { entity_category: "config" }],
+  ["button.robi_kueche", "unknown", { friendly_name: "Robi Programm Nach dem Essen" }],
+  ["sensor.robi_bat", "96", { device_class: "battery", unit_of_measurement: "%", friendly_name: "Robi Akku" }, { entity_category: "diagnostic" }],
+  ["sensor.robi_flaeche", "38", { unit_of_measurement: "m²", friendly_name: "Robi Letzte Fläche" }, { entity_category: "diagnostic" }],
+  ["sensor.robi_filter", "7", { unit_of_measurement: "%", friendly_name: "Robi Filter" }, { entity_category: "diagnostic" }],
+  ["sensor.robi_buerste", "64", { unit_of_measurement: "%", friendly_name: "Robi Hauptbürste" }, { entity_category: "diagnostic" }],
+]);
+const auto = (id, name, on = "on") => { S.states[`automation.${id}`] = { entity_id: `automation.${id}`, state: on, attributes: { friendly_name: name, id, last_triggered: new Date(Date.now() - 86400000).toISOString() } }; };
+auto("robi_morgens", "Robi werktags um 10"); auto("robi_leer", "Robi: Staubbehälter leeren", "off"); auto("licht_abend", "Abendlicht im Flur"); auto("rollo", "Rollläden bei Sonnenaufgang");
+S.states["script.fruehjahrsputz"] = { entity_id: "script.fruehjahrsputz", state: "off", attributes: { friendly_name: "Frühjahrsputz" } };
+
+const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco" };
+let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
+const subs = new Set();
+const calls = (window.demoCalls = []);
+const el = document.createElement("raumwerk-panel");
+const push = () => { el.hass = { ...hass, states: { ...S.states }, entities: { ...S.entities }, devices: { ...S.devices } }; };
+const set = (id, state, attrs = {}) => { const s = S.states[id]; S.states[id] = { ...s, state: state ?? s.state, attributes: { ...s.attributes, ...attrs } }; };
+const hass = {
+  ...S, user: { is_admin: !location.search.includes("gast") }, themes: { darkMode: location.search.includes("dunkel") }, dockedSidebar: "docked",
+  hassUrl: (p) => p,
+  formatEntityState: (st, v = st.state) => {
+    if (st.entity_id.startsWith("binary_sensor")) return ["door", "window"].includes(st.attributes.device_class) ? (v === "on" ? "Offen" : "Zu") : v === "on" ? "Erkannt" : "Ruhig";
+    const u = st.attributes.unit_of_measurement;
+    return WORDS[v] || (u ? `${Number(v).toLocaleString("de-DE")} ${u}` : v);
+  },
+  formatEntityAttributeValue: (st, a, v) => WORDS[v] || v,
+  connection: { subscribeMessage: async (cb) => { subs.add(cb); setTimeout(() => cb(cfg), 50); return () => subs.delete(cb); } },
+  callWS: async (m) => {
+    calls.push(m);
+    if (m.type === "raumwerk/update") {
+      cfg = structuredClone(cfg);
+      for (const [s, vals] of Object.entries(m.changes)) for (const [k, v] of Object.entries(vals)) if (v === null) delete cfg[s][k]; else cfg[s][k] = v;
+      sessionStorage.setItem("demo", JSON.stringify(cfg));
+      subs.forEach((f) => f(cfg));
+      return null;
+    }
+    if (m.type === "energy/get_prefs") { if (NO_ENERGY || location.search.includes("nurleistung")) throw { code: "not_found", message: "No prefs" }; return PREFS; }
+    if (m.type === "recorder/statistics_during_period") return stats(m);
+    if (m.type === "search/related") return m.item_type === "entity" ? { automation: ["automation.robi_morgens"] } : { automation: ["automation.robi_leer"], script: ["script.fruehjahrsputz"] };
+    if (m.type === "config/entity_registry/get") return { options: { vacuum: { area_mapping: { wohnen: ["1"], kueche: ["2"], flur: ["3"], bad: ["4"] } } } };
+    throw new Error(`unbekannt: ${m.type}`);
+  },
+  callApi: async (method, path, body) => { calls.push({ method, path, body }); const id = path.split("/").pop(); setTimeout(() => { auto(id, body.alias); push(); }, 500); return { result: "ok" }; },
+  callService: async (d, s, data) => {
+    calls.push([d, s, data]);
+    await new Promise((r) => setTimeout(r, 120));
+    for (const id of [data.entity_id].flat()) {
+      if (s === "turn_on") set(id, d === "scene" || d === "script" ? null : "on", d === "light" ? { brightness: Math.round((data.brightness_pct || 80) * 2.55) } : {});
+      if (s === "turn_off") set(id, "off");
+      if (s === "set_temperature") set(id, null, { temperature: data.temperature });
+      if (s === "set_hvac_mode") set(id, data.hvac_mode, { hvac_action: data.hvac_mode === "off" ? "off" : "idle" });
+      if (d === "cover") { const p = s === "open_cover" ? 100 : s === "close_cover" ? 0 : data.position ?? S.states[id].attributes.current_position; set(id, p ? "open" : "closed", { current_position: p }); }
+      if (s === "lock") set(id, "locked"); if (s === "unlock") set(id, "unlocked");
+      if (s === "media_play_pause") set(id, S.states[id].state === "playing" ? "paused" : "playing");
+      if (s === "volume_set") set(id, null, { volume_level: data.volume_level });
+      if (s === "select_option") set(id, data.option); if (s === "set_fan_speed") set(id, null, { fan_speed: data.fan_speed });
+      if (d === "vacuum" && ["start", "clean_area", "pause", "return_to_base"].includes(s)) { const st = { pause: "paused", return_to_base: "docked" }[s] || "cleaning"; set(id, st); set("image.robi_karte", new Date().toISOString(), { entity_picture: plan(st !== "docked") }); }
+    }
+    push();
+  },
+};
+await import("../custom_components/raumwerk/frontend/raumwerk.js");
+customElements.upgrade(el);
+const prefix = `${location.pathname}${location.search}#`;
+const route = () => { el.route = { prefix, path: decodeURI(location.hash.slice(1)) }; };
+window.addEventListener("location-changed", route); window.addEventListener("popstate", route);
+const narrow = () => { el.narrow = innerWidth < 760; }; addEventListener("resize", narrow); narrow();
+route(); push(); document.body.append(el);
+let n = 0;
+window.demoNew = () => { n++; S.areas.balkon ||= { area_id: "balkon", name: "Balkon", floor_id: "og", icon: "mdi:flower" }; lamp(`neu${n}`, `Neue Lampe ${n}`, "buero", 0); if (n === 1) lamp("balkon", "Balkon Lichterkette", "balkon", 0); if (n === 1) dev("plugx", "Steckdose ohne Raum", null, "Shelly", [["switch.plugx", "off"]]); push(); };
+document.getElementById("neu").onclick = window.demoNew;
+document.getElementById("reset").onclick = () => { sessionStorage.removeItem("demo"); location.href = location.pathname; };

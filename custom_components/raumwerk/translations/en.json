@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Raumwerk",
+        "description": "Adds the Raumwerk dashboard to the sidebar. You choose rooms and devices when you first open it."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Raumwerk is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Visibility",
+        "description": "Who may see the dashboard?",
+        "data": {
+          "admin_only": "Administrators only"
+        }
+      }
+    }
+  }
+}
