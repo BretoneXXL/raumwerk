@@ -5,9 +5,12 @@ import { roomGroups } from "./tiles.js";
 import { wizardView, wizardSteps, wizardChanges, settingsView, choice, roomChoice } from "./setup.js";
 import { vacuumView, vacuumDialog, loadVacuum, chosenAutos, buildAutomation } from "./vacuum.js";
 import { energyView, energyReady, readPrefs, loadStats, live, consumers, fmtW } from "./energy.js";
+import { statusLine, statusDialog, statusKeys } from "./status.js";
+import { helperPeople } from "./presence.js";
+import { weatherButton, weatherDialog, weatherId, forecastTypes } from "./weather.js";
 import { CSS } from "./styles.js";
 
-const SECTIONS = ["rooms", "devices", "place", "vac", "zones", "energy", "meta"];
+const SECTIONS = ["rooms", "devices", "place", "vac", "zones", "energy", "head", "meta"];
 /** Die Etage, mit der man anfängt: innen vor außen, dann möglichst ebenerdig. */
 const ground = (floors) => [...floors].sort((a, b) => (a.zone === "out") - (b.zone === "out") || Math.abs(a.level ?? 99) - Math.abs(b.level ?? 99))[0];
 const emptyDraft = () => ({ rooms: {}, devices: {}, place: {}, zones: {} });
@@ -22,7 +25,7 @@ class RaumwerkPanel extends HTMLElement {
     this._error = "";
     this._path = "";
     this._tick = Math.floor(Date.now() / 5000);
-    this.ui = { step: "rooms", wizard: false, draft: emptyDraft(), open: null, search: "", armed: null, temps: {}, vac: {}, picked: [], map: { z: 1, x: 0, y: 0 }, energy: { prefs: null, range: "day", data: null, hover: null, table: false, loading: false, error: "" }, dialog: null, toast: "", busy: false };
+    this.ui = { step: "rooms", wizard: false, draft: emptyDraft(), open: null, search: "", armed: null, temps: {}, vac: {}, picked: [], map: { z: 1, x: 0, y: 0 }, energy: { prefs: null, range: "day", data: null, hover: null, table: false, loading: false, error: "" }, wx: { id: null }, dialog: null, toast: "", busy: false };
     this._bind();
   }
 
@@ -63,6 +66,7 @@ class RaumwerkPanel extends HTMLElement {
     clearInterval(this._timer);
     this._unsub?.then((f) => f?.()).catch(() => {});
     this._unsub = null;
+    this._dropWeather();
   }
 
   _subscribe() {
@@ -100,6 +104,32 @@ class RaumwerkPanel extends HTMLElement {
     }
   }
 
+  /** Vorhersage der gewählten Wetterquelle abonnieren; bei anderer Quelle das alte Abo lösen. */
+  _needWeather(ctx) {
+    const id = weatherId(ctx);
+    const types = id ? forecastTypes(ctx.hass.states[id]) : [];
+    const key = `${id}|${types}`;
+    if (key === this._wxKey || !this.isConnected) return;
+    this._dropWeather();
+    this._wxKey = key;
+    this.ui.wx = { id };
+    this._wxSubs = types.map((type) => {
+      const p = this._hass.connection.subscribeMessage((m) => {
+        if (this._wxKey !== key) return;
+        this.ui.wx = { ...this.ui.wx, [m.type]: m.forecast || [] };
+        this._later();
+      }, { type: "weather/subscribe_forecast", forecast_type: type, entity_id: id });
+      // Kurz nach dem Start kennt Home Assistant die Quelle manchmal noch nicht: später erneut versuchen.
+      p.catch(() => { clearTimeout(this._wxT); this._wxT = setTimeout(() => { if (this._wxKey === key) { this._dropWeather(); this._later(); } }, 60000); });
+      return p;
+    });
+  }
+  _dropWeather() {
+    for (const p of this._wxSubs || []) p.then((f) => f?.()).catch(() => {});
+    this._wxSubs = [];
+    this._wxKey = null;
+  }
+
   // ---- Zeichnen
   _later() {
     if (this._queued) return;
@@ -130,7 +160,9 @@ class RaumwerkPanel extends HTMLElement {
     if (!this._cfg) out = html`<div class="wizard"><div class="empty">${this._error ? html`${icon("mdi:lan-disconnect")}<h1>Raumwerk antwortet nicht</h1><p>${this._error}. Prüfe unter Einstellungen → Geräte & Dienste, ob die Integration geladen ist, und lade die Seite neu.</p>` : html`<p>Lädt …</p>`}</div></div>`;
     else {
       const ctx = this._ctx();
-      out = html`${this._setup() ? wizardView(ctx) : this._frame(ctx)}${this.ui.dialog ? html`<div class="veil" data-key="veil" data-act="veil"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1">${vacuumDialog(ctx, this.ui.dialog)}</div></div>` : ""}${this.ui.toast ? html`<div class="toast" role="status" data-key="toast">${this.ui.toast}</div>` : ""}`;
+      this._needWeather(ctx);
+      const dlg = this.ui.dialog;
+      out = html`${this._setup() ? wizardView(ctx) : this._frame(ctx)}${dlg ? html`<div class="veil" data-key="veil" data-act="veil"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1">${({ status: statusDialog, weather: weatherDialog }[dlg.type] || vacuumDialog)(ctx, dlg)}</div></div>` : ""}${this.ui.toast ? html`<div class="toast" role="status" data-key="toast">${this.ui.toast}</div>` : ""}`;
     }
     const s = String(out);
     if (s !== this._last) {
@@ -162,7 +194,8 @@ class RaumwerkPanel extends HTMLElement {
     else main = html`<div class="haus ${!floors.length && "solo"}">${floors.length ? this._zones(ctx, floors, floor, room) : ""}<div class="haus-main" data-key="${room?.on ? `r-${room.id}` : `f-${floor?.id}`}">${room?.on ? this._room(ctx, room, floor) : this._floor(ctx, floor)}</div></div>`;
     const menu = this._narrow || hass.dockedSidebar === "always_hidden";
     const lit = floors.flatMap((f) => f.rooms).reduce((n, r) => n + roomStatus(hass, r).lit.length, 0);
-    const nav = (id, to, ic, label, sub, n, active) => html`<button class="nt ${cur === id && "on"} ${active && "busy"} n-${id}" ${cur === id && html`aria-current="page"`} data-act="go" data-to="${to}" data-key="n-${id}"><i class="bub">${icon(ic)}</i><span><strong>${label}</strong><small>${sub}</small></span>${n ? html`<em aria-label="${n} neu">${n}</em>` : ""}</button>`;
+    const news = ctx.admin ? model.newCount : 0;
+    const nav = (id, to, ic, label, sub, active) => html`<button class="nt ${cur === id && "on"} ${active && "busy"} n-${id}" ${cur === id && html`aria-current="page"`} data-act="go" data-to="${to}" data-key="n-${id}"><i class="bub">${icon(ic)}</i><span><strong>${label}</strong><small>${sub}</small></span></button>`;
     // Saugroboter und Energie nur, wenn Geräte ausgewählt und eingerichtet sind.
     const vac = model.vacuums.length ? hass.states[(model.vacuums.find((v) => hass.states[v.id].state === "cleaning") || model.vacuums[0]).id] : null;
     let energy = "";
@@ -174,8 +207,9 @@ class RaumwerkPanel extends HTMLElement {
     }
     return html`<div class="app p-${cur} ${room?.on && "in-room"}" data-key="app">
       <header class="top">${menu ? html`<button class="ib" data-act="menu" aria-label="Home-Assistant-Menü">${icon("mdi:menu")}</button>` : ""}
-        <nav>${nav("haus", floor ? `/etage/${encodeURIComponent(floor.id)}` : "/", "mdi:home-variant", "Haus", lit ? `${plural(lit, "Licht", "Lichter")} an` : "Alles dunkel")}${vac ? nav("sauger", "/sauger", "mdi:robot-vacuum", "Saugroboter", vac.state === "unavailable" ? "Nicht erreichbar" : stateText(hass, vac), 0, vac.state === "cleaning") : ""}${energy}${nav("einstellungen", "/einstellungen", "mdi:tune-variant", "Einstellungen", ctx.admin && model.newCount ? "Neues gefunden" : "Räume, Geräte", ctx.admin ? model.newCount : 0)}</nav>
-        <time>${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</time></header>
+        <nav>${nav("haus", floor ? `/etage/${encodeURIComponent(floor.id)}` : "/", "mdi:home-variant", "Haus", lit ? `${plural(lit, "Licht", "Lichter")} an` : "Alles dunkel")}${vac ? nav("sauger", "/sauger", "mdi:robot-vacuum", "Saugroboter", vac.state === "unavailable" ? "Nicht erreichbar" : stateText(hass, vac), vac.state === "cleaning") : ""}${energy}</nav>
+        <div class="side">${weatherButton(ctx)}<time>${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</time><button class="ib gear ${cur === "einstellungen" && "on"}" ${cur === "einstellungen" && html`aria-current="page"`} data-act="go" data-to="/einstellungen" title="Einstellungen" aria-label="Einstellungen${news ? `, ${news} neu` : ""}">${icon("mdi:cog")}${news ? html`<em aria-hidden="true">${news}</em>` : ""}</button></div></header>
+      ${statusLine(ctx)}
       <main>${main}</main></div>`;
   }
 
@@ -359,6 +393,8 @@ class RaumwerkPanel extends HTMLElement {
     const dlg = this.ui.dialog;
     if (what === "select") this._call("select", "select_option", { entity_id: id, option: value });
     if (what === "en-role") await this._save({ energy: { [id]: value || null } });
+    if (what === "person-name") await this._save({ head: { people: helperPeople(this._cfg).map((p) => (p.id === id ? { id, name: value.trim() } : p)) } });
+    if (what === "weather") await this._save({ head: { weather: value || null } });
     if (what === "place" || (what === "new-place" && value)) {
       const area = value && value !== "_page" ? value : null;
       if (this._setup()) {
@@ -395,10 +431,10 @@ class RaumwerkPanel extends HTMLElement {
     const dlg = ui.dialog;
     const flip = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
     switch (act) {
-      case "go": this._go(d.to); break;
+      case "go": ui.dialog = null; this._go(d.to); break;
       case "ha": history.pushState(null, "", d.to); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); break;
       case "menu": this._fire("hass-toggle-menu"); break;
-      case "more": this._fire("hass-more-info", { entityId: id }); break;
+      case "more": ui.dialog = null; this._fire("hass-more-info", { entityId: id }); break;
       case "svc": ui.armed = null; this._call(domainOf(id), d.svc, { entity_id: id }); break;
       case "arm":
         ui.armed = id;
@@ -470,6 +506,25 @@ class RaumwerkPanel extends HTMLElement {
       case "en-show": await this._save({ energy: { show: this._cfg.energy.show === false } }); break;
       case "en-invert": await this._save({ energy: { [`${id}_invert`]: !this._cfg.energy[`${id}_invert`] } }); break;
       case "en-consumer": await this._save({ energy: { consumers: flip(consumers(ctx).map((c) => c.id), id) } }); break;
+      case "presence": await this._save({ head: { presence: id === "helper" ? "helper" : null } }); break;
+      case "person": {
+        const list = helperPeople(this._cfg);
+        await this._save({ head: { people: list.some((p) => p.id === id) ? list.filter((p) => p.id !== id) : [...list, { id, name: "" }] } });
+        break;
+      }
+      // Statuszeile: Die erste Änderung macht aus dem Vorschlag eine eigene Liste.
+      case "st-add": await this._save({ head: { status: [...statusKeys(ctx), id] } }); break;
+      case "st-del": await this._save({ head: { status: statusKeys(ctx).filter((k) => k !== id) } }); break;
+      case "st-move": {
+        const l = [...statusKeys(ctx)];
+        const i = l.indexOf(id);
+        const j = i + Number(d.d);
+        if (i < 0 || j < 0 || j >= l.length) break;
+        [l[i], l[j]] = [l[j], l[i]];
+        await this._save({ head: { status: l } });
+        break;
+      }
+      case "st-reset": await this._save({ head: { status: null } }); break;
       case "theme": local.set("theme", id); this._last = null; break;
       // Saugroboter
       case "vac": this._call("vacuum", d.svc, { entity_id: id }); break;

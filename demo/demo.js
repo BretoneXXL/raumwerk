@@ -44,6 +44,7 @@ lamp("kueche", "Küche Arbeitsplatte", "kueche", 90); thermo("kueche", "Küche T
 dev("spuel", "Geschirrspüler", "kueche", "Bosch", [["sensor.spueler_status", "Läuft", { friendly_name: "Geschirrspüler Status" }], ["sensor.spueler_rest", "42", { unit_of_measurement: "min", friendly_name: "Geschirrspüler Restzeit" }]]);
 lamp("flur", "Flur Licht", "flur", 0); dev("nuki", "Haustür", "flur", "Nuki", [["lock.haustuer", "locked"], ["binary_sensor.haustuer", "off", { device_class: "door", friendly_name: "Haustür Kontakt" }]]);
 dev("pir", "Flur Bewegungsmelder", "flur", "Aqara", [["binary_sensor.flur_pir", "on", { device_class: "motion" }], ["sensor.flur_lux", "31", { device_class: "illuminance", unit_of_measurement: "lx", friendly_name: "Flur Helligkeit" }]]);
+dev("rauch", "Rauchmelder Flur", "flur", "Hekatron", [["binary_sensor.rauch", "off", { device_class: "smoke" }], ["sensor.rauch_bat", "12", { device_class: "battery", unit_of_measurement: "%", friendly_name: "Rauchmelder Batterie" }, { entity_category: "diagnostic" }]]);
 lamp("bad", "Gästebad Spiegel", "bad", 0); thermo("bad", "Gästebad Thermostat", "bad", 19.8, 20, "idle");
 lamp("schlafen", "Schlafzimmer Nachttisch", "schlafen", 0); shade("schlafen", "Schlafzimmer Rollladen", "schlafen", 0); thermo("schlafen", "Schlafzimmer Thermostat", "schlafen", 17.9, 17, "idle");
 lamp("kind", "Kinderzimmer Mond", "kind", 20); shade("kind", "Kinderzimmer Rollladen", "kind", 0); thermo("kind", "Kinderzimmer Thermostat", "kind", 20.2, 20.5, "heating");
@@ -61,6 +62,18 @@ if (!NO_ENERGY) {
   P("spuel_power", "Geschirrspüler Leistung", 610); P("server_power", "Netzwerkschrank Leistung", 74); P("wp_power", "Wärmepumpe Leistung", 280); P("trockner_power", "Trockner Leistung", 0);
   S.states["sensor.akku_soc"] = { entity_id: "sensor.akku_soc", state: "68", attributes: { friendly_name: "Hausspeicher Ladestand", device_class: "battery", unit_of_measurement: "%" } };
 }
+const WX = (id, name, state, temperature, supported_features) => { S.states[`weather.${id}`] = { entity_id: `weather.${id}`, state, attributes: { friendly_name: name, temperature, apparent_temperature: temperature - 3, humidity: 81, wind_speed: 14, wind_speed_unit: "km/h", temperature_unit: "°C", precipitation_unit: "mm", supported_features } }; };
+if (!location.search.includes("ohnewetter")) { WX("forecast_home", "Zuhause", "partlycloudy", 4, 3); WX("dwd", "Wetterstation Nord", "rainy", 2, 4); WX("balkon", "Balkonstation", "cloudy", 5, 0); }
+function forecast(m) {
+  const c = ["partlycloudy", "rainy", "cloudy", "sunny", "snowy", "fog", "pouring", "lightning-rainy"]; const d0 = new Date(); d0.setHours(m.forecast_type === "hourly" ? d0.getHours() + 1 : 6, 0, 0, 0);
+  if (m.forecast_type === "hourly") return Array.from({ length: 24 }, (_, i) => ({ datetime: new Date(+d0 + i * 3600e3).toISOString(), condition: c[(i >> 2) % 4], temperature: 4 - i / 4, precipitation_probability: (i * 13) % 70 }));
+  if (m.forecast_type === "daily") return Array.from({ length: 7 }, (_, i) => ({ datetime: new Date(+d0 + i * 864e5).toISOString(), condition: c[i], temperature: 6 - i, templow: 1 - i, precipitation_probability: (i * 23) % 90 }));
+  return Array.from({ length: 10 }, (_, i) => ({ datetime: new Date(+d0 + i * 432e5).toISOString(), is_daytime: i % 2 === 0, condition: c[(i >> 1) + 1], temperature: i % 2 ? -1 : 3, precipitation: i % 3 }));
+}
+if (!location.search.includes("ohnepersonen")) for (const [id, name, state] of [["anna", "Anna", "home"], ["ben", "Ben", "home"], ["cleo", "Cleo", "not_home"]]) S.states[`person.${id}`] = { entity_id: `person.${id}`, state, attributes: { friendly_name: name } };
+for (const [id, name, state] of [["anna_da", "Anna anwesend", "on"], ["ben_da", "Anwesenheit Ben", "off"], ["oma", "Oma zu Hause", "on"]]) S.states[`input_boolean.${id}`] = { entity_id: `input_boolean.${id}`, state, attributes: { friendly_name: name } };
+S.states["sensor.abfuhr"] = { entity_id: "sensor.abfuhr", state: "Morgen Biotonne", attributes: { friendly_name: "Müllabfuhr", icon: "mdi:trash-can-outline" } };
+S.states["update.core"] = { entity_id: "update.core", state: "on", attributes: { friendly_name: "Home Assistant Core" } };
 const PREFS = { energy_sources: [
   { type: "grid", flow_from: [{ stat_energy_from: "sensor.bezug" }], flow_to: [{ stat_energy_to: "sensor.einspeisung" }] },
   { type: "solar", stat_energy_from: "sensor.pv_kwh", stat_rate: "sensor.pv_power" }, { type: "battery", stat_energy_from: "sensor.akku_aus", stat_energy_to: "sensor.akku_ein", stat_soc: "sensor.akku_soc", stat_rate: "sensor.akku_power" }, { type: "water", stat_energy_from: "sensor.wasser" }],
@@ -93,8 +106,8 @@ const auto = (id, name, on = "on") => { S.states[`automation.${id}`] = { entity_
 auto("robi_morgens", "Robi werktags um 10"); auto("robi_leer", "Robi: Staubbehälter leeren", "off"); auto("licht_abend", "Abendlicht im Flur"); auto("rollo", "Rollläden bei Sonnenaufgang");
 S.states["script.fruehjahrsputz"] = { entity_id: "script.fruehjahrsputz", state: "off", attributes: { friendly_name: "Frühjahrsputz" } };
 
-const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco" };
-let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
+const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco", home: "Zu Hause", not_home: "Unterwegs", sunny: "Sonnig", cloudy: "Bewölkt", partlycloudy: "Teilweise bewölkt", rainy: "Regen" };
+let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, head: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
 const subs = new Set();
 const calls = (window.demoCalls = []);
 const el = document.createElement("raumwerk-panel");
@@ -109,7 +122,7 @@ const hass = {
     return WORDS[v] || (u ? `${Number(v).toLocaleString("de-DE")} ${u}` : v);
   },
   formatEntityAttributeValue: (st, a, v) => WORDS[v] || v,
-  connection: { subscribeMessage: async (cb) => { subs.add(cb); setTimeout(() => cb(cfg), 50); return () => subs.delete(cb); } },
+  connection: { subscribeMessage: async (cb, m) => { calls.push(m); if (m.type === "weather/subscribe_forecast") { setTimeout(() => cb({ type: m.forecast_type, forecast: forecast(m) }), 80); return () => calls.push(["wx-ab", m.entity_id, m.forecast_type]); } subs.add(cb); setTimeout(() => cb(cfg), 50); return () => subs.delete(cb); } },
   callWS: async (m) => {
     calls.push(m);
     if (m.type === "raumwerk/update") {
@@ -152,6 +165,7 @@ window.addEventListener("location-changed", route); window.addEventListener("pop
 const narrow = () => { el.narrow = innerWidth < 760; }; addEventListener("resize", narrow); narrow();
 route(); push(); document.body.append(el);
 let n = 0;
+window.demoSet = (id, state, attrs) => { set(id, state, attrs); push(); };
 window.demoNew = () => { n++; S.areas.balkon ||= { area_id: "balkon", name: "Balkon", floor_id: "og", icon: "mdi:flower" }; lamp(`neu${n}`, `Neue Lampe ${n}`, "buero", 0); if (n === 1) lamp("balkon", "Balkon Lichterkette", "balkon", 0); if (n === 1) dev("plugx", "Steckdose ohne Raum", null, "Shelly", [["switch.plugx", "off"]]); push(); };
 document.getElementById("neu").onclick = window.demoNew;
 document.getElementById("reset").onclick = () => { sessionStorage.removeItem("demo"); location.href = location.pathname; };

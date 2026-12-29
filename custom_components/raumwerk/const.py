@@ -1,7 +1,7 @@
 """Konstanten für Raumwerk."""
 
 DOMAIN = "raumwerk"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 STATIC_URL = "/raumwerk_static"
 STORAGE_KEY = "raumwerk.config"
 STORAGE_VERSION = 1
@@ -16,5 +16,9 @@ OPT_ADMIN_ONLY = "admin_only"
 #   zones    floor_id oder "area:<area_id>" -> "in" | "out"
 #   energy   solar, grid, battery, soc, home -> entity_id; grid_invert, battery_invert,
 #            show -> bool; consumers -> [entity_id]
+#   head     status -> [Bereich oder "e:<entity_id>"], fehlt = Vorschlag;
+#            weather -> entity_id oder "none", fehlt = automatisch;
+#            presence -> "helper", fehlt = Personen aus Home Assistant;
+#            people -> [{"id": entity_id, "name": str}] für presence = "helper"
 #   meta     z. B. {"setup_done": true}
-SECTIONS = ("rooms", "devices", "place", "vac", "zones", "energy", "meta")
+SECTIONS = ("rooms", "devices", "place", "vac", "zones", "energy", "head", "meta")

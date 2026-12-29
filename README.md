@@ -29,12 +29,25 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 
 **Reiter.** Saugroboter und Energie erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, beziehungsweise das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor.
 
+**Statuszeile.** Zwischen Reitern und Inhalt steht auf jeder Seite das Wichtigste aus dem ganzen Haus. Auffälliges ist farbig, ein Tipp zeigt die Einzelheiten.
+
+- Raumwerk schlägt vor, was zu deinen Geräten passt: Rauch, Gas und Wasser, Alarmanlage, offene Fenster, Türen und Tore, Schlösser, Anwesenheit, Temperatur und Heizung, CO₂ (ab 1000 ppm) und schwache Batterien (ab 20 %). Gezählt werden nur ausgewählte Räume und Geräte.
+- Unter Einstellungen → Status und Wetter lässt sich alles entfernen, sortieren und um Licht, Medien, Stromverbrauch, Updates oder jede beliebige Entität ergänzen. Müllabfuhr und Haushaltsgeräte werden dort eigens vorgeschlagen.
+- Solange du nichts änderst, wächst der Vorschlag mit deinem Haus mit. Danach gilt deine Liste, bis du den Vorschlag wiederherstellst.
+
+**Anwesenheit.** Unter Einstellungen → Status und Wetter legst du fest, woran Raumwerk erkennt, wer zu Hause ist:
+
+- **Personen:** die Personen aus Home Assistant mit ihrer Ortung (Voreinstellung).
+- **Schalter:** Helfer vom Typ „Schalter“, je Person einer. An heißt zu Hause, aus heißt abwesend. Den angezeigten Namen kannst du ändern, umschalten geht direkt in der Statuszeile.
+
+**Wetter.** Neben der Uhr stehen das aktuelle Wetter und Höchst- und Tiefstwert des Tages, ein Tipp öffnet den Bericht für Stunden und Tage. Gibt es mehrere Wetterquellen, wählst du die passende unter Einstellungen → Status und Wetter oder direkt im Bericht. Was die Vorhersage enthält, hängt von der Quelle ab.
+
 **Energie.** Momentanwerte für Haus, Solar, Netz und Speicher, Verlauf (heute, 7 und 30 Tage, auch als Tabelle) und Verbraucher. Verlauf und Summen kommen aus dem Energie-Dashboard von Home Assistant. Leistungssensoren, die dort fehlen, wählst du unter Einstellungen → Energie.
 
 - Vorzeichen wie in Home Assistant: Netz positiv = Bezug, Speicher positiv = Entladen. Für eigene Sensoren lässt es sich umkehren.
 - Der Hausverbrauch wird aus Netz, Solar und Speicher berechnet, solange kein eigener Zähler gewählt ist. Fehlt eine Quelle, bleibt der Wert leer.
 
-**Neue Geräte.** Was in Home Assistant hinzukommt, bleibt unsichtbar und erscheint unter Einstellungen → Neu entdeckt, mit Zähler in der Navigation. Geräte in abgewählten Räumen melden sich nicht.
+**Neue Geräte.** Was in Home Assistant hinzukommt, bleibt unsichtbar und erscheint unter Einstellungen → Neu entdeckt, mit Zähler am Zahnrad oben rechts. Geräte in abgewählten Räumen melden sich nicht.
 
 **Saugroboter.** Karte (Zoom, Ziehen), Räume, Saugkraft, Optionen, Verschleiß. Automationen, Skripte, Szenen und Roboter-Programme, die den Roboter verwenden, werden gefunden; du wählst aus, welche erscheinen. Vier Vorlagen legen neue Automationen direkt in Home Assistant an.
 
@@ -53,7 +66,7 @@ Kein Build-Schritt. Demo mit simuliertem Haus:
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Dann http://localhost:8765/demo/ öffnen (`?dunkel` Dunkelmodus, `?gast` ohne Adminrechte, `?ohneenergie` ohne Energiedaten).
+Dann http://localhost:8765/demo/ öffnen (`?dunkel` Dunkelmodus, `?gast` ohne Adminrechte, `?ohneenergie` ohne Energiedaten, `?ohnewetter` ohne Wetterquelle, `?ohnepersonen` ohne Personen).
 
 ```bash
 python3 -m unittest discover tests
@@ -65,6 +78,9 @@ python3 -m unittest discover tests
 | `frontend/model.js` | Registries → Etagen, Räume, Geräte; erkennt Neues |
 | `frontend/raumwerk.js` | Navigation, Aktionen, Hausansicht |
 | `frontend/setup.js` | Assistent und Einstellungen |
+| `frontend/status.js` | Statuszeile, Vorschläge und ihre Einstellungen |
+| `frontend/presence.js` | Anwesenheit über Personen oder Schalter |
+| `frontend/weather.js` | Wetter neben der Uhr und Wetterbericht |
 | `frontend/energy.js` | Energie-Seite und ihre Einstellungen |
 | `frontend/vacuum.js` | Saugroboter-Seite, Automationsvorlagen |
 | `frontend/tiles.js`, `styles.js`, `util.js` | Kacheln, Gestaltung, Werkzeuge |

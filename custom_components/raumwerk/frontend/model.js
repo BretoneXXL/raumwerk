@@ -1,6 +1,7 @@
 // Übersetzt die Registries von Home Assistant in Etagen, Räume und Geräte
 // und vergleicht sie mit den gespeicherten Entscheidungen.
 import { domainOf, num, dead } from "./util.js";
+import { byHelpers, helperPeople } from "./presence.js";
 
 /** Funktionen, die man bedient. Ein Gerät mit einer davon wird bei der Einrichtung vorgeschlagen. */
 const CONTROL = new Set([
@@ -108,7 +109,9 @@ export function buildModel(hass, cfg) {
   const roomOff = (id) => { const r = rooms.get(id); return r.known && !r.on; };
   const newRooms = [...rooms.values()].filter((r) => !r.known);
   // Geräte in bewusst ausgeblendeten Räumen melden sich nicht; wird der Raum eingeschaltet, schon.
-  const newItems = [...items.values()].filter((i) => !i.known && !(i.area && roomOff(i.area))).sort(byName);
+  // Schalter, die für eine Person stehen, sind keine Geräte, über die man noch entscheiden müsste.
+  const asPerson = new Set(byHelpers(cfg) ? helperPeople(cfg).map((p) => p.id) : []);
+  const newItems = [...items.values()].filter((i) => !i.known && !asPerson.has(i.key) && !(i.area && roomOff(i.area))).sort(byName);
   const vacuums = [...items.values()]
     .filter((i) => i.isVacuum && (i.known ? i.show : !!i.area && roomOff(i.area)))
     .flatMap((i) => i.entities.filter((e) => domainOf(e.id) === "vacuum").map((e) => ({ id: e.id, item: i })));
