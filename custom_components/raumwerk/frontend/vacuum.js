@@ -32,11 +32,25 @@ export async function loadVacuum(ctx, id, dev) {
   return info;
 }
 
+/** Der Reiter lässt sich ausschalten; ohne ausgewählten Roboter erscheint er ohnehin nicht. */
+export const vacuumOn = (cfg) => cfg.vac.show !== false;
+
+// Helfer: Schalter und Binärsensoren, mit denen der Roboter gesteuert wird, etwa „Saugen erlaubt“.
+const HELPER_PLATFORMS = new Set(["template", "group", "threshold", "trend", "tod", "bayesian"]);
+const isBinary = (id) => ["input_boolean", "binary_sensor"].includes(domainOf(id));
+const isHelper = (hass, id) => { const e = hass.entities?.[id]; return domainOf(id) === "input_boolean" || !e?.device_id || HELPER_PLATFORMS.has(e.platform); };
+const label = (hass, id) => hass.states[id]?.attributes.friendly_name || id;
+export const savedHelpers = (ctx, id) => settings(ctx, id).helpers || [];
+export const helpersOf = (ctx, id) => savedHelpers(ctx, id).filter((h) => ctx.hass.states[h]);
+/** „An“ und „Aus“ in den Worten der Entität, zum Beispiel „Offen“ und „Geschlossen“. */
+const stateWord = (hass, id, v) => hass.formatEntityState?.(hass.states[id], v) || (v === "on" ? "An" : "Aus");
+
 /** Ohne eigene Auswahl erscheinen alle Automationen, die den Roboter verwenden. */
 export const chosenAutos = (ctx, id, info) => (settings(ctx, id).autos || info?.related || []).filter((a) => ctx.hass.states[a]);
 
 export function vacuumView(ctx, id) {
   const { hass, model, ui } = ctx;
+  if (!vacuumOn(ctx.cfg)) return html`<div class="empty">${icon("mdi:robot-vacuum")}<h1>Saugroboter ist ausgeschaltet</h1><p>Du kannst den Reiter in den Einstellungen wieder einschalten.</p>${ctx.admin ? html`<button class="btn main" data-act="go" data-to="/einstellungen/sauger">Zu den Einstellungen</button>` : ""}</div>`;
   const vac = model.vacuums.find((v) => v.id === id) || model.vacuums[0];
   if (!vac) return html`<div class="empty">${icon("mdi:robot-vacuum")}<h1>Kein Saugroboter ausgewählt</h1><p>Nimm deinen Saugroboter unter Einstellungen → Geräte auf, dann erscheinen hier Karte, Räume und Automationen.</p><button class="btn main" data-act="go" data-to="/einstellungen/geraete">Zu den Geräten</button></div>`;
   const st = hass.states[vac.id];
@@ -68,7 +82,7 @@ export function vacuumView(ctx, id) {
             const o = hass.states[s];
             return html`<label class="field" data-key="${s}"><span>${shortName(o.attributes.friendly_name || s, vac.item.name)}</span><select data-change="select" data-id="${s}">${(o.attributes.options || []).map((v) => html`<option value="${v}" ${v === o.state && html`selected`}>${hass.formatEntityState ? hass.formatEntityState(o, v) : v}</option>`)}</select></label>`;
           })}</section>
-        ${autoCard(ctx, vac.id, info)}${wear(ctx, vac, dev, battId)}
+        ${helperCard(ctx, vac.id)}${autoCard(ctx, vac.id, info)}${wear(ctx, vac, dev, battId)}
       </div></div>`;
 }
 
@@ -79,7 +93,7 @@ function mapView(ctx, id, dev, st) {
   const stamp = map && domainOf(map) === "image" ? encodeURIComponent(ctx.hass.states[map].state) : ctx.tick;
   const pick = ctx.admin ? html`<button class="ib" data-act="dialog" data-type="map" data-id="${id}" aria-label="Kartenquelle wählen" title="Kartenquelle wählen">${icon("mdi:layers-outline")}</button>` : "";
   if (!pic) return html`<div class="map none">${icon("mdi:map-search-outline")}<h2>Keine Karte gefunden</h2><p>${map ? "Die Kartenquelle ist gerade nicht erreichbar." : "Dein Roboter liefert Home Assistant kein Kartenbild. Kommt die Karte aus einer anderen Integration, wähle sie hier aus."}</p>${ctx.admin ? html`<button class="btn" data-act="dialog" data-type="map" data-id="${id}">Kartenquelle wählen</button>` : ""}</div>`;
-  return html`<div class="map ${st.state === "cleaning" && "live"}" data-map="1"><img alt="Karte von ${id}" draggable="false" style="transform:translate(${x}px,${y}px) scale(${z})" src="${stamped(ctx.url(pic), stamp)}">
+  return html`<div class="map ${st.state === "cleaning" && "live"} ${z > 1 && "zoomed"}" data-map="1"><img alt="Karte von ${id}" draggable="false" style="transform:translate(${x}px,${y}px) scale(${z})" src="${stamped(ctx.url(pic), stamp)}">
     <div class="map-tools"><button class="ib" data-act="zoom" data-d="1.4" aria-label="Vergrößern">${icon("mdi:plus")}</button><button class="ib" data-act="zoom" data-d="0.714" aria-label="Verkleinern">${icon("mdi:minus")}</button><button class="ib" data-act="zoom" data-d="0" aria-label="Ganze Karte" title="Ganze Karte">${icon("mdi:fit-to-page-outline")}</button>${pick}</div></div>`;
 }
 
@@ -93,6 +107,19 @@ function roomChooser(ctx, id, st, info, picked, busy) {
     const n = picked.indexOf(x.area_id);
     return html`<button class="chip ${n >= 0 && "on"}" aria-pressed="${n >= 0 ? "true" : "false"}" data-act="pick-area" data-id="${x.area_id}" ${busy && html`disabled`}>${n >= 0 ? html`<b>${n + 1}</b>` : ""}${x.name}</button>`;
   })}</div>`)}${picked.length > 1 ? html`<p class="hint">Gereinigt wird in der gewählten Reihenfolge, sofern der Roboter das unterstützt.</p>` : ""}`;
+}
+
+function helperCard(ctx, id) {
+  const { hass } = ctx;
+  const list = helpersOf(ctx, id);
+  if (!list.length && !ctx.admin) return "";
+  return html`<section class="card"><header><h2>Helfer</h2>${ctx.admin ? html`<button class="link" data-act="dialog" data-type="helpers" data-id="${id}">Auswählen</button>` : ""}</header>
+    ${list.length ? html`<ul class="autos">${list.map((x) => {
+      const st = hass.states[x];
+      const on = st.state === "on";
+      return html`<li data-key="${x}"><button class="tile-id" data-act="more" data-id="${x}">${icon(iconFor(x, st))}<span><strong>${label(hass, x)}</strong><small>${dead(st) ? "Nicht erreichbar" : stateText(hass, st)}</small></span></button>
+        ${domainOf(x) === "input_boolean" && !dead(st) ? html`<button class="sw" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${label(hass, x)}" data-act="svc" data-id="${x}" data-svc="${on ? "turn_off" : "turn_on"}"><i></i></button>` : ""}</li>`;
+    })}</ul>` : html`<p class="hint">Schalter und Binärsensoren, mit denen du den Roboter steuerst, zum Beispiel „Saugen erlaubt“.</p>`}</section>`;
 }
 
 function autoCard(ctx, id, info) {
@@ -124,7 +151,7 @@ function wear(ctx, vac, dev, battId) {
 // ---------------------------------------------------------------- Dialoge
 
 export function vacuumDialog(ctx, dlg) {
-  return { map: mapDialog, autos: autosDialog, "new-auto": newAutoDialog }[dlg.type](ctx, dlg);
+  return { map: mapDialog, autos: autosDialog, helpers: helpersDialog, "new-auto": newAutoDialog }[dlg.type](ctx, dlg);
 }
 
 function mapDialog(ctx, dlg) {
@@ -157,23 +184,49 @@ function autosDialog(ctx, dlg) {
     <footer><button class="btn" data-act="close">Abbrechen</button><button class="btn main" data-act="autos-save">${dlg.sel.length} übernehmen</button></footer>`;
 }
 
+function helpersDialog(ctx, dlg) {
+  const { hass } = ctx;
+  const dev = ctx.model.vacuums.find((v) => v.id === dlg.id)?.item.deviceId?.split("@")[0];
+  const q = dlg.q.trim().toLowerCase();
+  // Gewählte bleiben immer sichtbar, auch wenn es sie nicht mehr gibt: So lassen sie sich abwählen.
+  const all = [...new Set([...savedHelpers(ctx, dlg.id), ...Object.keys(hass.states).filter((x) => isBinary(x) && !hass.entities?.[x]?.hidden)])]
+    .filter((x) => !q || `${label(hass, x)} ${x}`.toLowerCase().includes(q)).sort((a, b) => label(hass, a).localeCompare(label(hass, b), "de"));
+  const row = (x) => html`<li data-key="${x}"><button class="opt" role="checkbox" aria-checked="${dlg.sel.includes(x) ? "true" : "false"}" data-act="auto-pick" data-id="${x}"><i class="ck">${dlg.sel.includes(x) ? icon("mdi:check") : ""}</i>${icon(iconFor(x, hass.states[x]))}<span><strong>${label(hass, x)}</strong><small>${hass.states[x] ? x : "Gibt es in Home Assistant nicht mehr"}</small></span></button></li>`;
+  const kind = (x) => (dev && hass.entities?.[x]?.device_id === dev ? "robot" : isHelper(hass, x) ? "helper" : "rest");
+  const part = (k, title) => {
+    const l = all.filter((x) => kind(x) === k);
+    return l.length ? html`<h3>${title}</h3><ul class="opts">${l.slice(0, 80).map(row)}</ul>${l.length > 80 ? html`<p class="hint">${l.length - 80} weitere über die Suche.</p>` : ""}` : "";
+  };
+  return html`<h2>Helfer auswählen</h2><p class="hint">Sie erscheinen auf der Saugroboter-Seite und stehen in neuen Automationen als Bedingung oder Auslöser bereit.</p><label class="search">${icon("mdi:magnify")}<input type="search" placeholder="Suchen" value="${dlg.q}" data-input="dialog-q" aria-label="Suchen"></label>
+    <div class="scroll">${part("helper", "Helfer")}${part("robot", "Sensoren des Roboters")}${part("rest", "Weitere Binärsensoren")}${!all.length ? html`<p class="hint">${q ? "Nichts gefunden." : "Es gibt noch keinen Schalter-Helfer und keinen Binärsensor. Lege in Home Assistant unter Einstellungen → Geräte & Dienste → Helfer einen an."}</p>` : ""}</div>
+    <footer><button class="btn" data-act="close">Abbrechen</button><button class="btn main" data-act="helpers-save">${dlg.sel.length} übernehmen</button></footer>`;
+}
+
 export const TEMPLATES = {
   plan: ["mdi:calendar-clock", "Nach Zeitplan", "An festen Tagen zur festen Uhrzeit"],
   away: ["mdi:home-export-outline", "Wenn alle weg sind", "Startet, sobald niemand mehr zu Hause ist"],
+  helper: ["mdi:toggle-switch-outline", "Über einen Helfer", "Startet, sobald ein ausgewählter Helfer umschaltet"],
   back: ["mdi:home-import-outline", "Beim Heimkommen zur Station", "Bricht ab, sobald jemand zurück ist"],
   error: ["mdi:alert-outline", "Störung melden", "Benachrichtigung in Home Assistant, wenn der Roboter feststeckt"],
 };
+const CLEANS = new Set(["plan", "away", "helper"]);
 const DAYS = [["mon", "Mo"], ["tue", "Di"], ["wed", "Mi"], ["thu", "Do"], ["fri", "Fr"], ["sat", "Sa"], ["sun", "So"]];
 
 function newAutoDialog(ctx, dlg) {
+  const { hass } = ctx;
   const areas = ctx.ui.vac[dlg.id]?.areas || [];
-  if (!dlg.kind) return html`<h2>Neue Automation</h2><ul class="opts">${Object.entries(TEMPLATES).map(([k, [ic, t, s]]) => html`<li><button class="opt" data-act="tpl" data-id="${k}">${icon(ic)}<span><strong>${t}</strong><small>${s}</small></span>${icon("mdi:chevron-right")}</button></li>`)}</ul><footer><button class="btn" data-act="close">Abbrechen</button></footer>`;
+  const helpers = helpersOf(ctx, dlg.id);
+  if (!dlg.kind) return html`<h2>Neue Automation</h2><ul class="opts">${Object.entries(TEMPLATES).filter(([k]) => k !== "helper" || helpers.length).map(([k, [ic, t, s]]) => html`<li><button class="opt" data-act="tpl" data-id="${k}">${icon(ic)}<span><strong>${t}</strong><small>${s}</small></span>${icon("mdi:chevron-right")}</button></li>`)}</ul><footer><button class="btn" data-act="close">Abbrechen</button></footer>`;
   const [, title, text] = TEMPLATES[dlg.kind];
-  const cleans = dlg.kind === "plan" || dlg.kind === "away";
+  const cleans = CLEANS.has(dlg.kind);
+  const trigger = dlg.kind === "helper" ? dlg.helper || helpers[0] : null;
+  const conds = helpers.filter((h) => h !== trigger);
   return html`<h2>${title}</h2><p class="hint">${text}. Die Automation wird in Home Assistant angelegt und lässt sich dort weiter bearbeiten.</p>
     ${cleans ? html`<h3>Tage</h3><div class="chips">${DAYS.map(([d, l]) => html`<button class="chip ${dlg.days.includes(d) && "on"}" aria-pressed="${dlg.days.includes(d) ? "true" : "false"}" data-act="tpl-day" data-id="${d}">${l}</button>`)}</div>` : ""}
     ${dlg.kind === "plan" ? html`<label class="field"><span>Uhrzeit</span><input type="time" value="${dlg.time}" data-change="tpl-time"></label>` : ""}
     ${dlg.kind === "away" ? html`<label class="field"><span>Frühestens ab</span><input type="time" value="${dlg.from}" data-change="tpl-from"></label><label class="field"><span>Spätestens bis</span><input type="time" value="${dlg.to}" data-change="tpl-to"></label><label class="field"><span>Alle weg seit</span><select data-change="tpl-wait">${[5, 10, 20, 30].map((m) => html`<option value="${m}" ${m === dlg.wait && html`selected`}>${m} Minuten</option>`)}</select></label>` : ""}
+    ${trigger ? html`<label class="field"><span>Helfer</span><select data-change="tpl-helper">${helpers.map((h) => html`<option value="${h}" ${h === trigger && html`selected`}>${label(hass, h)}</option>`)}</select></label><label class="field"><span>Wechselt auf</span><select data-change="tpl-to-state">${["on", "off"].map((v) => html`<option value="${v}" ${v === dlg.toState && html`selected`}>${stateWord(hass, trigger, v)}</option>`)}</select></label>` : ""}
+    ${cleans && conds.length ? html`<h3>Nur wenn</h3>${conds.map((h) => html`<label class="field" data-key="c-${h}"><span>${label(hass, h)}</span><select data-change="tpl-cond" data-id="${h}">${["", "on", "off"].map((v) => html`<option value="${v}" ${v === (dlg.conds[h] || "") && html`selected`}>${v ? stateWord(hass, h, v) : "Egal"}</option>`)}</select></label>`)}` : ""}
     ${cleans && areas.length ? html`<h3>Räume</h3><div class="chips">${areas.map((a) => html`<button class="chip ${dlg.rooms.includes(a) && "on"}" aria-pressed="${dlg.rooms.includes(a) ? "true" : "false"}" data-act="tpl-room" data-id="${a}">${ctx.hass.areas[a].name}</button>`)}</div><p class="hint">Ohne Auswahl reinigt er alles.</p>` : ""}
     <footer><button class="btn" data-act="tpl" data-id="">Zurück</button><button class="btn main" data-act="tpl-save" ${(ctx.ui.busy || (cleans && !dlg.days.length)) && html`disabled`}>Automation anlegen</button></footer>`;
 }
@@ -184,8 +237,26 @@ export function buildAutomation(dlg, name) {
   const clean = dlg.rooms.length ? { action: "vacuum.clean_area", target, data: { cleaning_area_id: dlg.rooms } } : { action: "vacuum.start", target };
   const days = dlg.days.length < 7 ? { weekday: DAYS.map(([d]) => d).filter((d) => dlg.days.includes(d)) } : {};
   const base = { description: "Angelegt mit Raumwerk", mode: "single" };
-  if (dlg.kind === "plan") return { ...base, alias: `${name}: Zeitplan ${dlg.time}`, triggers: [{ trigger: "time", at: `${dlg.time}:00` }], conditions: dlg.days.length < 7 ? [{ condition: "time", ...days }] : [], actions: [clean] };
-  if (dlg.kind === "away") return { ...base, alias: `${name}: wenn alle weg sind`, triggers: [{ trigger: "numeric_state", entity_id: "zone.home", below: 1, for: { minutes: dlg.wait } }], conditions: [{ condition: "time", after: `${dlg.from}:00`, before: `${dlg.to}:00`, ...days }], actions: [clean] };
+  const only = Object.entries(dlg.conds).filter(([h, v]) => v && !(dlg.kind === "helper" && h === dlg.helper)).map(([h, v]) => ({ condition: "state", entity_id: h, state: v }));
+  const onDays = dlg.days.length < 7 ? [{ condition: "time", ...days }] : [];
+  if (dlg.kind === "plan") return { ...base, alias: `${name}: Zeitplan ${dlg.time}`, triggers: [{ trigger: "time", at: `${dlg.time}:00` }], conditions: [...onDays, ...only], actions: [clean] };
+  // Mit „from“: Ein Helfer, der nach einem Neustart erst wieder erreichbar wird, startet den Roboter nicht.
+  if (dlg.kind === "helper") return { ...base, alias: `${name}: über ${dlg.helperName}`, triggers: [{ trigger: "state", entity_id: dlg.helper, from: dlg.toState === "on" ? "off" : "on", to: dlg.toState }], conditions: [...onDays, ...only], actions: [clean] };
+  if (dlg.kind === "away") return { ...base, alias: `${name}: wenn alle weg sind`, triggers: [{ trigger: "numeric_state", entity_id: "zone.home", below: 1, for: { minutes: dlg.wait } }], conditions: [{ condition: "time", after: `${dlg.from}:00`, before: `${dlg.to}:00`, ...days }, ...only], actions: [clean] };
   if (dlg.kind === "back") return { ...base, alias: `${name}: beim Heimkommen zur Station`, triggers: [{ trigger: "numeric_state", entity_id: "zone.home", above: 0 }], conditions: [{ condition: "state", entity_id: dlg.id, state: ["cleaning", "paused"] }], actions: [{ action: "vacuum.return_to_base", target }] };
   return { ...base, alias: `${name}: Störung melden`, triggers: [{ trigger: "state", entity_id: dlg.id, to: "error" }], conditions: [], actions: [{ action: "persistent_notification.create", data: { title: name, message: `${name} braucht Hilfe.` } }] };
+}
+
+// ---------------------------------------------------------------- Einstellungen
+
+export function vacuumSettings(ctx) {
+  const on = vacuumOn(ctx.cfg);
+  const list = ctx.model.vacuums;
+  const inWizard = ctx.ui.wizard || !ctx.cfg.meta.setup_done;
+  return html`<section class="inbox"><ul class="devs"><li class="dev"><div class="dev-main"><div class="dev-id">${icon("mdi:robot-vacuum")}<span><strong>Reiter Saugroboter anzeigen</strong><small>${!on ? "Ausgeschaltet." : list.length ? "Der Reiter ist sichtbar." : "Der Reiter erscheint, sobald ein Saugroboter ausgewählt ist."}</small></span></div><button class="sw" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="Reiter Saugroboter anzeigen" data-act="vac-show"><i></i></button></div></li></ul></section>
+    <section class="inbox"><header><h3>Helfer für die Steuerung</h3></header>${list.length ? html`<ul class="devs">${list.map((v) => {
+      const names = helpersOf(ctx, v.id).map((h) => label(ctx.hass, h));
+      return html`<li class="dev" data-key="vs-${v.id}"><div class="dev-main"><div class="dev-id">${icon("mdi:toggle-switch-outline")}<span><strong>${v.item.name}</strong><small>${names.join(", ") || "Noch keine Helfer ausgewählt"}</small></span></div><button class="btn" data-act="dialog" data-type="helpers" data-id="${v.id}">Auswählen</button></div></li>`;
+    })}</ul><p class="hint gap">Schalter-Helfer und Binärsensoren, zum Beispiel „Saugen erlaubt“. Sie erscheinen auf der Saugroboter-Seite und stehen in neuen Automationen als Bedingung oder Auslöser bereit.</p>` : html`<p class="hint">Noch kein Saugroboter ausgewählt.</p>`}
+    ${inWizard ? "" : html`<button class="btn gap" data-act="${list.length ? "ha" : "go"}" data-to="${list.length ? "/config/helpers" : "/einstellungen/geraete"}">${list.length ? "Helfer in Home Assistant anlegen" : "Geräte auswählen"}</button>`}</section>`;
 }

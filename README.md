@@ -27,7 +27,7 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 
 **Haus.** Etagen sind nach Innen- und Außenbereich getrennt, offen ist immer nur eine. Jeder Raum ist ein kleines Fenster, das leuchtet, wenn dort Licht brennt. Welche Etage wohin gehört, legst du in der Einrichtung oder unter Einstellungen → Räume fest; der Vorschlag richtet sich nach den Namen. Räume ohne Etage ordnest du einzeln zu.
 
-**Reiter.** Saugroboter, Energie und Sicherheit erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor, eine Kamera oder ein Melder. Energie und Sicherheit lassen sich in den Einstellungen auch ausschalten.
+**Reiter.** Saugroboter, Energie und Sicherheit erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor, eine Kamera, ein Melder oder ein Rollo. Alle drei lassen sich in den Einstellungen auch ausschalten.
 
 **Statuszeile.** Zwischen Reitern und Inhalt steht auf jeder Seite das Wichtigste aus dem ganzen Haus. Auffälliges ist farbig, ein Tipp zeigt die Einzelheiten.
 
@@ -47,16 +47,18 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 - Vorzeichen wie in Home Assistant: Netz positiv = Bezug, Speicher positiv = Entladen. Für eigene Sensoren lässt es sich umkehren.
 - Der Hausverbrauch wird aus Netz, Solar und Speicher berechnet, solange kein eigener Zähler gewählt ist. Fehlt eine Quelle, bleibt der Wert leer.
 
-**Sicherheit.** Kameras, Fenster und Türen (auch Tore), Bewegung und Präsenz auf einer Seite, Auffälliges zuerst. Einstellungen → Sicherheit:
+**Sicherheit.** Kameras, Fenster und Türen (auch Tore), Rollos, Bewegung und Präsenz auf einer Seite, Auffälliges zuerst. Einstellungen → Sicherheit:
 
 - **Darstellung:** Standbilder (alle 5 Sekunden neu, Voreinstellung) oder Livevideo. Livevideo läuft ohne Ton; ein Tipp öffnet die Kamera groß in Home Assistant.
 - **Kameras:** vorausgewählt sind die Kameras aus den ausgewählten Räumen, wählbar sind alle.
-- **Melder** kommen aus den ausgewählten Räumen und Geräten.
+- **Melder und Rollos** kommen aus den ausgewählten Räumen und Geräten. Eine Gruppe erscheint nur, wenn es passende Geräte dafür gibt. Zu den Rollos zählen auch Jalousien, Vorhänge und Markisen; offene Rollos gelten nicht als Auffälligkeit.
 - Livevideo nutzt WebRTC, sonst HLS (wenn der Browser es kann), sonst MJPEG für höchstens drei Kameras zugleich. Geht nichts davon, zeigt die Kachel Standbilder und sagt es. Verbunden sind nur Kameras, die gerade zu sehen sind.
 
 **Neue Geräte.** Was in Home Assistant hinzukommt, bleibt unsichtbar und erscheint unter Einstellungen → Neu entdeckt, mit Zähler am Zahnrad oben rechts. Geräte in abgewählten Räumen melden sich nicht.
 
-**Saugroboter.** Karte (Zoom, Ziehen), Räume, Saugkraft, Optionen, Verschleiß. Automationen, Skripte, Szenen und Roboter-Programme, die den Roboter verwenden, werden gefunden; du wählst aus, welche erscheinen. Vier Vorlagen legen neue Automationen direkt in Home Assistant an.
+**Saugroboter.** Karte (Zoom, Ziehen), Räume, Saugkraft, Optionen, Verschleiß. Automationen, Skripte, Szenen und Roboter-Programme, die den Roboter verwenden, werden gefunden; du wählst aus, welche erscheinen. Fünf Vorlagen legen neue Automationen direkt in Home Assistant an.
+
+**Helfer für den Saugroboter.** Unter Einstellungen → Saugroboter (oder direkt auf der Seite) wählst du je Roboter Schalter-Helfer und Binärsensoren aus, zum Beispiel „Saugen erlaubt“. Sie erscheinen auf der Saugroboter-Seite, Schalter lassen sich dort umlegen. In neuen Automationen dienen sie als Bedingung („Nur wenn“) oder als Auslöser. Von Hand startet der Roboter unabhängig von den Helfern; bestehende Automationen ändert Raumwerk nicht.
 
 - Die Karte braucht eine `image`- oder `camera`-Entität. Liefert eine andere Integration die Karte, lässt sie sich über das Ebenen-Symbol wählen.
 - Einzelne Räume reinigen geht mit Robotern, die `vacuum.clean_area` unterstützen und deren Kartenräume in Home Assistant Räumen zugeordnet sind. Für andere Roboter: Skript oder Roboter-Programm in die Automationsliste aufnehmen.

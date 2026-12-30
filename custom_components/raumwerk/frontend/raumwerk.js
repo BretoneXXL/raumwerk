@@ -3,7 +3,7 @@ import { html, icon, morph, domainOf, num, plural, fmtNum, stateText, local } fr
 import { buildModel, roomStatus, shownEntities } from "./model.js";
 import { roomGroups } from "./tiles.js";
 import { wizardView, wizardSteps, wizardChanges, settingsView, choice, roomChoice } from "./setup.js";
-import { vacuumView, vacuumDialog, loadVacuum, chosenAutos, buildAutomation } from "./vacuum.js";
+import { vacuumView, vacuumDialog, vacuumOn, loadVacuum, chosenAutos, savedHelpers, helpersOf, buildAutomation } from "./vacuum.js";
 import { energyView, energyReady, readPrefs, loadStats, live, consumers, fmtW } from "./energy.js";
 import { statusLine, statusDialog, statusKeys } from "./status.js";
 import { securityView, securityReady, securityLine, cameras } from "./security.js";
@@ -53,7 +53,19 @@ class RaumwerkPanel extends HTMLElement {
     this._top = true;
   }
 
+  /**
+   * Neuere Home-Assistant-Versionen halten rund ums Panel Platz für Statusleiste und Home-Balken frei.
+   * Raumwerk füllt den Bildschirm selbst und gleicht genau diesen Abstand aus, sonst rutscht die Navigation hinaus.
+   */
+  _fit() {
+    const p = this.parentElement && getComputedStyle(this.parentElement);
+    for (const [k, v] of [["--pt", p?.paddingTop || "0px"], ["--pb", p?.paddingBottom || "0px"]]) if (this.style.getPropertyValue(k) !== v) this.style.setProperty(k, v);
+  }
+
   connectedCallback() {
+    this._fit();
+    this._onSize = () => this._fit();
+    window.addEventListener("resize", this._onSize);
     if (this._hass && !this._unsub) this._subscribe();
     // Kamerabilder und Live-Karte: neues Bild alle 5 Sekunden, aber nur solange die Seite zu sehen ist.
     this._timer = setInterval(() => {
@@ -65,6 +77,7 @@ class RaumwerkPanel extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    window.removeEventListener("resize", this._onSize);
     this._unsub?.then((f) => f?.()).catch(() => {});
     this._unsub = null;
     this._dropWeather();
@@ -154,6 +167,7 @@ class RaumwerkPanel extends HTMLElement {
 
   _render() {
     if (!this._hass) return;
+    this._fit();
     const theme = local.get("theme") || "auto";
     const dark = theme === "dark" || (theme === "auto" && !!this._hass.themes?.darkMode);
     this.classList.toggle("dark", dark);
@@ -190,7 +204,7 @@ class RaumwerkPanel extends HTMLElement {
     if (floor && ["", "etage", "raum"].includes(page)) local.set("floor", floor.id);
     let main;
     let cur = "haus";
-    if (page === "sauger") { cur = "sauger"; main = vacuumView(ctx, arg); this._needVacuum(ctx, arg); }
+    if (page === "sauger") { cur = "sauger"; main = vacuumView(ctx, arg); if (vacuumOn(ctx.cfg)) this._needVacuum(ctx, arg); }
     else if (page === "energie") { cur = "energie"; main = energyView(ctx); }
     else if (page === "sicherheit") { cur = "sicherheit"; main = securityView(ctx); }
     else if (page === "einstellungen") { cur = "einstellungen"; main = settingsView(ctx, arg); }
@@ -200,8 +214,8 @@ class RaumwerkPanel extends HTMLElement {
     const date = (o) => new Date().toLocaleString("de-DE", o);
     const news = ctx.admin ? model.newCount : 0;
     const nav = (id, to, ic, label, sub, active) => html`<button class="nt ${cur === id && "on"} ${active && "busy"} n-${id}" ${cur === id && html`aria-current="page"`} data-act="go" data-to="${to}" data-key="n-${id}"><i class="bub">${icon(ic)}</i><span><strong>${label}</strong><small>${sub}</small></span></button>`;
-    // Saugroboter und Energie nur, wenn Geräte ausgewählt und eingerichtet sind.
-    const vac = model.vacuums.length ? hass.states[(model.vacuums.find((v) => hass.states[v.id].state === "cleaning") || model.vacuums[0]).id] : null;
+    // Reiter nur, wenn Geräte dafür ausgewählt und eingerichtet sind und niemand sie ausgeschaltet hat.
+    const vac = model.vacuums.length && vacuumOn(ctx.cfg) ? hass.states[(model.vacuums.find((v) => hass.states[v.id].state === "cleaning") || model.vacuums[0]).id] : null;
     let energy = "";
     if (energyReady(ctx)) {
       const l = live(ctx);
@@ -413,6 +427,9 @@ class RaumwerkPanel extends HTMLElement {
     if (dlg && what === "tpl-time") dlg.time = value || dlg.time;
     if (dlg && what === "tpl-from") dlg.from = value || dlg.from;
     if (dlg && what === "tpl-to") dlg.to = value || dlg.to;
+    if (dlg && what === "tpl-helper") { dlg.helper = value; dlg.toState = "on"; }
+    if (dlg && what === "tpl-to-state") dlg.toState = value;
+    if (dlg && what === "tpl-cond") dlg.conds = { ...dlg.conds, [id]: value };
     if (dlg && what === "tpl-wait") dlg.wait = Number(value);
     this._later();
   }
@@ -549,7 +566,7 @@ class RaumwerkPanel extends HTMLElement {
         break;
       }
       case "dialog":
-        ui.dialog = { type: d.type, id, q: "", sel: d.type === "autos" ? chosenAutos(ctx, id, ui.vac[id]) : [], kind: "", days: ["mon", "tue", "wed", "thu", "fri"], time: "10:00", from: "08:00", to: "20:00", wait: 10, rooms: [] };
+        ui.dialog = { type: d.type, id, q: "", sel: d.type === "autos" ? chosenAutos(ctx, id, ui.vac[id]) : d.type === "helpers" ? savedHelpers(ctx, id) : [], kind: "", days: ["mon", "tue", "wed", "thu", "fri"], time: "10:00", from: "08:00", to: "20:00", wait: 10, rooms: [], conds: {}, helper: "", toState: "on" };
         this._later();
         setTimeout(() => this.shadowRoot.querySelector(".dialog")?.focus(), 60);
         break;
@@ -557,7 +574,9 @@ class RaumwerkPanel extends HTMLElement {
       case "map-set": if (await this._save({ vac: { [dlg.id]: { ...this._cfg.vac[dlg.id], map: id } } })) this._close(); break;
       case "auto-pick": dlg.sel = flip(dlg.sel, id); break;
       case "autos-save": if (await this._save({ vac: { [dlg.id]: { ...this._cfg.vac[dlg.id], autos: dlg.sel } } })) this._close(); break;
-      case "tpl": dlg.kind = id; break;
+      case "helpers-save": if (await this._save({ vac: { [dlg.id]: { ...this._cfg.vac[dlg.id], helpers: dlg.sel } } })) this._close(); break;
+      case "vac-show": await this._save({ vac: { show: !vacuumOn(this._cfg) } }); break;
+      case "tpl": dlg.kind = id; if (id === "helper") dlg.helper ||= helpersOf(ctx, dlg.id)[0]; break;
       case "tpl-day": dlg.days = flip(dlg.days, id); break;
       case "tpl-room": dlg.rooms = flip(dlg.rooms, id); break;
       case "tpl-save": await this._createAutomation(ctx, dlg); break;
@@ -573,7 +592,7 @@ class RaumwerkPanel extends HTMLElement {
     this.ui.busy = true;
     this._later();
     try {
-      await this._hass.callApi("POST", `config/automation/config/${key}`, buildAutomation(dlg, name));
+      await this._hass.callApi("POST", `config/automation/config/${key}`, buildAutomation({ ...dlg, helperName: this._hass.states[dlg.helper]?.attributes.friendly_name || dlg.helper }, name));
     } catch (e) {
       this._toast(`Automation nicht angelegt: ${e?.body?.message || e?.message || "unbekannter Fehler"}`);
       return;

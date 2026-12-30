@@ -111,7 +111,8 @@ function tile(ctx, id, room) {
     } else side = svc(id, "lock", "mdi:lock", "Abschließen");
   } else if (d === "vacuum") {
     on = st.state === "cleaning";
-    side = html`<button class="txt" data-act="go" data-to="/sauger/${id}">Öffnen</button>`;
+    // Ohne Saugroboter-Reiter öffnet sich der Dialog von Home Assistant.
+    side = html`<button class="txt" ${ctx.cfg.vac.show !== false ? html`data-act="go" data-to="/sauger/${id}"` : html`data-act="more" data-id="${id}"`}>Öffnen</button>`;
   } else if (["scene", "script", "button", "input_button"].includes(d)) {
     sub = d === "scene" ? "Szene" : d === "script" ? "Skript" : "Aktion";
     side = svc(id, d === "button" || d === "input_button" ? "press" : "turn_on", "mdi:play", `${nm} ausführen`);

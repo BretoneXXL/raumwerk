@@ -111,10 +111,13 @@ dev("robi", "Robi", "flur", "Roborock", [
   ["select.robi_mop", "mittel", { options: ["aus", "leicht", "mittel", "stark"], friendly_name: "Robi Wischintensität" }, { entity_category: "config" }],
   ["button.robi_kueche", "unknown", { friendly_name: "Robi Programm Nach dem Essen" }],
   ["sensor.robi_bat", "96", { device_class: "battery", unit_of_measurement: "%", friendly_name: "Robi Akku" }, { entity_category: "diagnostic" }],
+  ["binary_sensor.robi_tank", "off", { friendly_name: "Robi Wassertank leer" }, { entity_category: "diagnostic" }],
   ["sensor.robi_flaeche", "38", { unit_of_measurement: "m²", friendly_name: "Robi Letzte Fläche" }, { entity_category: "diagnostic" }],
   ["sensor.robi_filter", "7", { unit_of_measurement: "%", friendly_name: "Robi Filter" }, { entity_category: "diagnostic" }],
   ["sensor.robi_buerste", "64", { unit_of_measurement: "%", friendly_name: "Robi Hauptbürste" }, { entity_category: "diagnostic" }],
 ]);
+S.states["input_boolean.saugen"] = { entity_id: "input_boolean.saugen", state: "on", attributes: { friendly_name: "Saugen erlaubt" } };
+S.states["binary_sensor.ruhezeit"] = { entity_id: "binary_sensor.ruhezeit", state: "off", attributes: { friendly_name: "Ruhezeit" } };
 const auto = (id, name, on = "on") => { S.states[`automation.${id}`] = { entity_id: `automation.${id}`, state: on, attributes: { friendly_name: name, id, last_triggered: new Date(Date.now() - 86400000).toISOString() } }; };
 auto("robi_morgens", "Robi werktags um 10"); auto("robi_leer", "Robi: Staubbehälter leeren", "off"); auto("licht_abend", "Abendlicht im Flur"); auto("rollo", "Rollläden bei Sonnenaufgang");
 S.states["script.fruehjahrsputz"] = { entity_id: "script.fruehjahrsputz", state: "off", attributes: { friendly_name: "Frühjahrsputz" } };
@@ -180,7 +183,10 @@ const prefix = `${location.pathname}${location.search}#`;
 const route = () => { el.route = { prefix, path: decodeURI(location.hash.slice(1)) }; };
 window.addEventListener("location-changed", route); window.addEventListener("popstate", route);
 const narrow = () => { el.narrow = innerWidth < 760; }; addEventListener("resize", narrow); narrow();
-route(); push(); document.body.append(el);
+// ?iphone stellt nach, wie Home Assistant auf dem iPhone Platz für Statusleiste und Home-Balken lässt.
+const box = document.body.appendChild(document.createElement("div"));
+if (location.search.includes("iphone")) { document.documentElement.style.setProperty("--safe-area-inset-bottom", "34px"); box.style.cssText = "box-sizing:border-box;padding:59px 0 34px;background:#333"; }
+route(); push(); box.append(el);
 let n = 0;
 window.demoSet = (id, state, attrs) => { set(id, state, attrs); push(); };
 window.demoNew = () => { n++; S.areas.balkon ||= { area_id: "balkon", name: "Balkon", floor_id: "og", icon: "mdi:flower" }; lamp(`neu${n}`, `Neue Lampe ${n}`, "buero", 0); if (n === 1) lamp("balkon", "Balkon Lichterkette", "balkon", 0); if (n === 1) dev("plugx", "Steckdose ohne Raum", null, "Shelly", [["switch.plugx", "off"]]); push(); };
