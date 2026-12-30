@@ -4,6 +4,7 @@ import { shownEntities, NO_FLOOR, NO_FLOOR_OUT } from "./model.js";
 import { energySettings, energyPossible } from "./energy.js";
 import { statusSettings } from "./status.js";
 import { weatherSettings } from "./weather.js";
+import { securitySettings, securityPossible } from "./security.js";
 import { presenceSettings } from "./presence.js";
 import { iconFor } from "./tiles.js";
 
@@ -104,7 +105,7 @@ const bulk = (id) => html`<div class="bulk"><button class="link" data-act="dev-a
 export function wizardSteps(ctx) {
   const { model } = ctx;
   const rooms = model.floors.flatMap((f) => f.all).filter((r) => roomChoice(ctx, r) && r.items.length);
-  return [{ id: "rooms" }, ...(rooms.length || model.rooms.size ? [{ id: "zones" }] : []), ...(model.homeless.length ? [{ id: "homeless" }] : []), ...rooms.map((r) => ({ id: `r:${r.id}`, room: r })), ...(energyPossible(ctx) ? [{ id: "energy" }] : []), { id: "head" }, { id: "done" }];
+  return [{ id: "rooms" }, ...(rooms.length || model.rooms.size ? [{ id: "zones" }] : []), ...(model.homeless.length ? [{ id: "homeless" }] : []), ...rooms.map((r) => ({ id: `r:${r.id}`, room: r })), ...(energyPossible(ctx) ? [{ id: "energy" }] : []), ...(securityPossible(ctx) ? [{ id: "security" }] : []), { id: "head" }, { id: "done" }];
 }
 
 export function wizardView(ctx) {
@@ -125,6 +126,9 @@ export function wizardView(ctx) {
   } else if (s.id === "energy") {
     head = ["Energie", "Die Energie-Seite erscheint, sobald hier oder im Energie-Dashboard von Home Assistant etwas eingerichtet ist. Du kannst den Schritt auch überspringen."];
     body = energySettings(ctx);
+  } else if (s.id === "security") {
+    head = ["Sicherheit", "Ein eigener Reiter für Kameras, Bewegung, Präsenz sowie Fenster und Türen. Du kannst ihn auch ausschalten."];
+    body = securitySettings(ctx);
   } else if (s.id === "head") {
     head = ["Statuszeile und Wetter", "Die Statuszeile zeigt über allen Seiten das Wichtigste. Der Vorschlag richtet sich nach deinen Geräten; du kannst ihn jetzt oder später anpassen."];
     body = headSettings(ctx);
@@ -153,7 +157,7 @@ export function wizardChanges(ctx, s) {
   const { model } = ctx;
   if (s.id === "rooms") return { rooms: Object.fromEntries([...model.rooms.values()].map((r) => [r.id, roomChoice(ctx, r)])) };
   if (s.id === "zones") return { zones: zoneChanges(ctx) };
-  if (s.id === "energy" || s.id === "head") return {};
+  if (["energy", "security", "head"].includes(s.id)) return {};
   if (s.id === "homeless") {
     const out = { devices: {}, place: {} };
     for (const it of model.homeless) {
@@ -173,10 +177,10 @@ export function wizardChanges(ctx, s) {
 export function settingsView(ctx, tab) {
   const { model } = ctx;
   const tabs = ctx.admin
-    ? [["neu", "Neu entdeckt", model.newCount], ["raeume", "Räume"], ["geraete", "Geräte"], ["energie", "Energie"], ["status", "Status und Wetter"], ["anzeige", "Anzeige"]]
+    ? [["neu", "Neu entdeckt", model.newCount], ["raeume", "Räume"], ["geraete", "Geräte"], ["energie", "Energie"], ["sicherheit", "Sicherheit"], ["status", "Status und Wetter"], ["anzeige", "Anzeige"]]
     : [["anzeige", "Anzeige"]];
   const cur = tabs.some(([t]) => t === tab) ? tab : tabs[0][0];
-  const body = { neu: inbox, raeume: roomSettings, geraete: deviceSettings, energie: energySettings, status: headSettings, anzeige: display }[cur](ctx);
+  const body = { neu: inbox, raeume: roomSettings, geraete: deviceSettings, energie: energySettings, sicherheit: securitySettings, status: headSettings, anzeige: display }[cur](ctx);
   return html`<header class="head"><div><h1>Einstellungen</h1></div></header>
     <div class="tabs" role="tablist">${tabs.map(([t, l, n]) => html`<button role="tab" aria-selected="${t === cur ? "true" : "false"}" data-act="go" data-to="/einstellungen/${t}">${l}${n ? html`<em>${n}</em>` : ""}</button>`)}</div>
     <div class="set" data-key="set-${cur}">${body}</div>`;

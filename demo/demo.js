@@ -74,6 +74,19 @@ if (!location.search.includes("ohnepersonen")) for (const [id, name, state] of [
 for (const [id, name, state] of [["anna_da", "Anna anwesend", "on"], ["ben_da", "Anwesenheit Ben", "off"], ["oma", "Oma zu Hause", "on"]]) S.states[`input_boolean.${id}`] = { entity_id: `input_boolean.${id}`, state, attributes: { friendly_name: name } };
 S.states["sensor.abfuhr"] = { entity_id: "sensor.abfuhr", state: "Morgen Biotonne", attributes: { friendly_name: "Müllabfuhr", icon: "mdi:trash-can-outline" } };
 S.states["update.core"] = { entity_id: "update.core", state: "on", attributes: { friendly_name: "Home Assistant Core" } };
+// Kameras: a per WebRTC (echte Verbindung im selben Browser), b mit kaputtem HLS und MJPEG, c nur Standbild, d nicht erreichbar.
+const shot = (t, c) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><path fill="${c}" d="M0 0h640v360H0z"/><path fill="#0004" d="M0 250h640v110H0zM90 130h170v120H90z"/><path fill="#fff5" d="M380 180h140v70H380z"/><text x="620" y="340" text-anchor="end" fill="#fff" font-family="monospace" font-size="20">${t}</text></svg>`)}`;
+const cam = (id, name, area, state, types, c) => { dev(`cam_${id}`, name, area, "Reolink", [[`camera.${id}`, state, { entity_picture: shot(name, c), access_token: "demo", demoTypes: types, demoColor: c }]]); };
+cam("einfahrt", "Einfahrt Kamera", "einfahrt", "streaming", ["web_rtc", "hls"], "#5f7d8c"); cam("garten", "Garten Kamera", "garten", "idle", ["hls"], "#6c8a5e"); cam("tuer", "Haustür Kamera", "flur", "idle", [], "#8c7a5f"); cam("keller", "Kellerkamera", "technik", "unavailable", [], "#555");
+dev("mmwave", "Wohnzimmer Präsenz", "wohnen", "Aqara", [["binary_sensor.wohnen_praesenz", "on", { device_class: "occupancy" }]]); dev("mm2", "Arbeitszimmer Präsenz", "buero", "Aqara", [["binary_sensor.buero_praesenz", "off", { device_class: "presence" }]]); dev("pir2", "Garten Bewegung", "garten", "Hue", [["binary_sensor.garten_pir", "off", { device_class: "motion" }]]);
+const peers = (window.demoPeers = new Set());
+function rtc(m, cb) {
+  const pc = new RTCPeerConnection(); peers.add(pc); const cv = Object.assign(document.createElement("canvas"), { width: 640, height: 360 }); const g = cv.getContext("2d");
+  const paint = setInterval(() => { g.fillStyle = "#3d6f8c"; g.fillRect(0, 0, 640, 360); g.fillStyle = "#fff"; g.fillRect((Date.now() / 10) % 640, 160, 60, 40); g.font = "24px monospace"; g.fillText(new Date().toLocaleTimeString("de-DE"), 20, 340); }, 60);
+  pc.addTrack(cv.captureStream(15).getVideoTracks()[0]); pc.onicecandidate = (e) => e.candidate && cb({ type: "candidate", candidate: e.candidate.toJSON() }); rtc.pc = pc;
+  setTimeout(async () => { cb({ type: "session", session_id: "s1" }); await pc.setRemoteDescription({ type: "offer", sdp: m.offer }); await pc.setLocalDescription(await pc.createAnswer()); cb({ type: "answer", answer: pc.localDescription.sdp }); }, 50);
+  return () => { clearInterval(paint); pc.close(); peers.delete(pc); };
+}
 const PREFS = { energy_sources: [
   { type: "grid", flow_from: [{ stat_energy_from: "sensor.bezug" }], flow_to: [{ stat_energy_to: "sensor.einspeisung" }] },
   { type: "solar", stat_energy_from: "sensor.pv_kwh", stat_rate: "sensor.pv_power" }, { type: "battery", stat_energy_from: "sensor.akku_aus", stat_energy_to: "sensor.akku_ein", stat_soc: "sensor.akku_soc", stat_rate: "sensor.akku_power" }, { type: "water", stat_energy_from: "sensor.wasser" }],
@@ -107,7 +120,7 @@ auto("robi_morgens", "Robi werktags um 10"); auto("robi_leer", "Robi: Staubbehä
 S.states["script.fruehjahrsputz"] = { entity_id: "script.fruehjahrsputz", state: "off", attributes: { friendly_name: "Frühjahrsputz" } };
 
 const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco", home: "Zu Hause", not_home: "Unterwegs", sunny: "Sonnig", cloudy: "Bewölkt", partlycloudy: "Teilweise bewölkt", rainy: "Regen" };
-let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, head: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
+let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, head: {}, security: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
 const subs = new Set();
 const calls = (window.demoCalls = []);
 const el = document.createElement("raumwerk-panel");
@@ -115,14 +128,14 @@ const push = () => { el.hass = { ...hass, states: { ...S.states }, entities: { .
 const set = (id, state, attrs = {}) => { const s = S.states[id]; S.states[id] = { ...s, state: state ?? s.state, attributes: { ...s.attributes, ...attrs } }; };
 const hass = {
   ...S, user: { is_admin: !location.search.includes("gast") }, themes: { darkMode: location.search.includes("dunkel") }, dockedSidebar: "docked",
-  hassUrl: (p) => p,
+  hassUrl: (p) => (p.startsWith("/api/camera_proxy_stream/camera.garten") ? window.demoMjpeg || S.states["camera.garten"].attributes.entity_picture : p),
   formatEntityState: (st, v = st.state) => {
     if (st.entity_id.startsWith("binary_sensor")) return ["door", "window"].includes(st.attributes.device_class) ? (v === "on" ? "Offen" : "Zu") : v === "on" ? "Erkannt" : "Ruhig";
     const u = st.attributes.unit_of_measurement;
     return WORDS[v] || (u ? `${Number(v).toLocaleString("de-DE")} ${u}` : v);
   },
   formatEntityAttributeValue: (st, a, v) => WORDS[v] || v,
-  connection: { subscribeMessage: async (cb, m) => { calls.push(m); if (m.type === "weather/subscribe_forecast") { setTimeout(() => cb({ type: m.forecast_type, forecast: forecast(m) }), 80); return () => calls.push(["wx-ab", m.entity_id, m.forecast_type]); } subs.add(cb); setTimeout(() => cb(cfg), 50); return () => subs.delete(cb); } },
+  connection: { subscribeMessage: async (cb, m) => { calls.push(m); if (m.type === "camera/webrtc/offer") return rtc(m, cb); if (m.type === "weather/subscribe_forecast") { setTimeout(() => cb({ type: m.forecast_type, forecast: forecast(m) }), 80); return () => calls.push(["wx-ab", m.entity_id, m.forecast_type]); } subs.add(cb); setTimeout(() => cb(cfg), 50); return () => subs.delete(cb); } },
   callWS: async (m) => {
     calls.push(m);
     if (m.type === "raumwerk/update") {
@@ -134,6 +147,10 @@ const hass = {
     }
     if (m.type === "energy/get_prefs") { if (NO_ENERGY || location.search.includes("nurleistung")) throw { code: "not_found", message: "No prefs" }; return PREFS; }
     if (m.type === "recorder/statistics_during_period") return stats(m);
+    if (m.type === "camera/capabilities") return { frontend_stream_types: S.states[m.entity_id].attributes.demoTypes };
+    if (m.type === "camera/webrtc/get_client_config") return { configuration: {} };
+    if (m.type === "camera/webrtc/candidate") { rtc.pc.addIceCandidate(m.candidate).catch(() => {}); return null; }
+    if (m.type === "camera/stream") throw { code: "start_stream_failed", message: "Demo ohne HLS" };
     if (m.type === "search/related") return m.item_type === "entity" ? { automation: ["automation.robi_morgens"] } : { automation: ["automation.robi_leer"], script: ["script.fruehjahrsputz"] };
     if (m.type === "config/entity_registry/get") return { options: { vacuum: { area_mapping: { wohnen: ["1"], kueche: ["2"], flur: ["3"], bad: ["4"] } } } };
     throw new Error(`unbekannt: ${m.type}`);

@@ -27,7 +27,7 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 
 **Haus.** Etagen sind nach Innen- und Außenbereich getrennt, offen ist immer nur eine. Jeder Raum ist ein kleines Fenster, das leuchtet, wenn dort Licht brennt. Welche Etage wohin gehört, legst du in der Einrichtung oder unter Einstellungen → Räume fest; der Vorschlag richtet sich nach den Namen. Räume ohne Etage ordnest du einzeln zu.
 
-**Reiter.** Saugroboter und Energie erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, beziehungsweise das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor.
+**Reiter.** Saugroboter, Energie und Sicherheit erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor, eine Kamera oder ein Melder. Energie und Sicherheit lassen sich in den Einstellungen auch ausschalten.
 
 **Statuszeile.** Zwischen Reitern und Inhalt steht auf jeder Seite das Wichtigste aus dem ganzen Haus. Auffälliges ist farbig, ein Tipp zeigt die Einzelheiten.
 
@@ -40,12 +40,19 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 - **Personen:** die Personen aus Home Assistant mit ihrer Ortung (Voreinstellung).
 - **Schalter:** Helfer vom Typ „Schalter“, je Person einer. An heißt zu Hause, aus heißt abwesend. Den angezeigten Namen kannst du ändern, umschalten geht direkt in der Statuszeile.
 
-**Wetter.** Neben der Uhr stehen das aktuelle Wetter und Höchst- und Tiefstwert des Tages, ein Tipp öffnet den Bericht für Stunden und Tage. Gibt es mehrere Wetterquellen, wählst du die passende unter Einstellungen → Status und Wetter oder direkt im Bericht. Was die Vorhersage enthält, hängt von der Quelle ab.
+**Wetter.** Neben Uhrzeit und Datum stehen das aktuelle Wetter und Höchst- und Tiefstwert des Tages, ein Tipp öffnet den Bericht für Stunden und Tage. Gibt es mehrere Wetterquellen, wählst du die passende unter Einstellungen → Status und Wetter oder direkt im Bericht. Was die Vorhersage enthält, hängt von der Quelle ab.
 
 **Energie.** Momentanwerte für Haus, Solar, Netz und Speicher, Verlauf (heute, 7 und 30 Tage, auch als Tabelle) und Verbraucher. Verlauf und Summen kommen aus dem Energie-Dashboard von Home Assistant. Leistungssensoren, die dort fehlen, wählst du unter Einstellungen → Energie.
 
 - Vorzeichen wie in Home Assistant: Netz positiv = Bezug, Speicher positiv = Entladen. Für eigene Sensoren lässt es sich umkehren.
 - Der Hausverbrauch wird aus Netz, Solar und Speicher berechnet, solange kein eigener Zähler gewählt ist. Fehlt eine Quelle, bleibt der Wert leer.
+
+**Sicherheit.** Kameras, Fenster und Türen (auch Tore), Bewegung und Präsenz auf einer Seite, Auffälliges zuerst. Einstellungen → Sicherheit:
+
+- **Darstellung:** Standbilder (alle 5 Sekunden neu, Voreinstellung) oder Livevideo. Livevideo läuft ohne Ton; ein Tipp öffnet die Kamera groß in Home Assistant.
+- **Kameras:** vorausgewählt sind die Kameras aus den ausgewählten Räumen, wählbar sind alle.
+- **Melder** kommen aus den ausgewählten Räumen und Geräten.
+- Livevideo nutzt WebRTC, sonst HLS (wenn der Browser es kann), sonst MJPEG für höchstens drei Kameras zugleich. Geht nichts davon, zeigt die Kachel Standbilder und sagt es. Verbunden sind nur Kameras, die gerade zu sehen sind.
 
 **Neue Geräte.** Was in Home Assistant hinzukommt, bleibt unsichtbar und erscheint unter Einstellungen → Neu entdeckt, mit Zähler am Zahnrad oben rechts. Geräte in abgewählten Räumen melden sich nicht.
 
@@ -81,6 +88,7 @@ python3 -m unittest discover tests
 | `frontend/status.js` | Statuszeile, Vorschläge und ihre Einstellungen |
 | `frontend/presence.js` | Anwesenheit über Personen oder Schalter |
 | `frontend/weather.js` | Wetter neben der Uhr und Wetterbericht |
+| `frontend/security.js`, `live.js` | Sicherheit und ihre Einstellungen, Livevideo |
 | `frontend/energy.js` | Energie-Seite und ihre Einstellungen |
 | `frontend/vacuum.js` | Saugroboter-Seite, Automationsvorlagen |
 | `frontend/tiles.js`, `styles.js`, `util.js` | Kacheln, Gestaltung, Werkzeuge |

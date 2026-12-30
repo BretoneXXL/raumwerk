@@ -17,7 +17,7 @@ const roomsOf = (ctx) => ctx.model.floors.flatMap((f) => f.rooms.map((r) => ({ .
 const uniq = (l) => [...new Set(l)];
 
 /** Alle sichtbaren Funktionen mit ihrem Raum. */
-function shown(ctx, test) {
+export function shown(ctx, test) {
   const out = new Map();
   for (const room of roomsOf(ctx)) for (const it of room.items) for (const id of it.shown) if (st(ctx, id) && test(id) && !out.has(id)) out.set(id, room.name);
   return [...out].map(([id, room]) => ({ id, room }));
@@ -37,8 +37,8 @@ const batteries = (ctx) => {
   for (const room of roomsOf(ctx)) for (const it of room.items) if (it.show && it.deviceId && !it.isVacuum) devs.set(it.deviceId, room.name);
   return Object.values(ctx.hass.entities || {}).filter((e) => devs.has(e.device_id) && ["sensor", "binary_sensor"].includes(domainOf(e.entity_id)) && cls(ctx, e.entity_id) === "battery").map((e) => ({ id: e.entity_id, room: devs.get(e.device_id) }));
 };
-const openings = (ctx) => shown(ctx, (id) => (domainOf(id) === "binary_sensor" && OPENING.has(cls(ctx, id))) || (domainOf(id) === "cover" && GATES.has(cls(ctx, id))));
-const isOpen = (s) => !dead(s) && (domainOf(s.entity_id) === "cover" ? s.state !== "closed" : s.state === "on");
+export const openings = (ctx) => shown(ctx, (id) => (domainOf(id) === "binary_sensor" && OPENING.has(cls(ctx, id))) || (domainOf(id) === "cover" && GATES.has(cls(ctx, id))));
+export const isOpen = (s) => !dead(s) && (domainOf(s.entity_id) === "cover" ? s.state !== "closed" : s.state === "on");
 
 /**
  * Bereiche der Statuszeile in der Reihenfolge des Vorschlags. `has` sagt, ob es dafür etwas gibt,

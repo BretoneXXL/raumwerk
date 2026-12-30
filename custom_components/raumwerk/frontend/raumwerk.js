@@ -6,11 +6,12 @@ import { wizardView, wizardSteps, wizardChanges, settingsView, choice, roomChoic
 import { vacuumView, vacuumDialog, loadVacuum, chosenAutos, buildAutomation } from "./vacuum.js";
 import { energyView, energyReady, readPrefs, loadStats, live, consumers, fmtW } from "./energy.js";
 import { statusLine, statusDialog, statusKeys } from "./status.js";
+import { securityView, securityReady, securityLine, cameras } from "./security.js";
 import { helperPeople } from "./presence.js";
 import { weatherButton, weatherDialog, weatherId, forecastTypes } from "./weather.js";
 import { CSS } from "./styles.js";
 
-const SECTIONS = ["rooms", "devices", "place", "vac", "zones", "energy", "head", "meta"];
+const SECTIONS = ["rooms", "devices", "place", "vac", "zones", "energy", "head", "security", "meta"];
 /** Die Etage, mit der man anfängt: innen vor außen, dann möglichst ebenerdig. */
 const ground = (floors) => [...floors].sort((a, b) => (a.zone === "out") - (b.zone === "out") || Math.abs(a.level ?? 99) - Math.abs(b.level ?? 99))[0];
 const emptyDraft = () => ({ rooms: {}, devices: {}, place: {}, zones: {} });
@@ -171,6 +172,7 @@ class RaumwerkPanel extends HTMLElement {
       t.innerHTML = s;
       morph(this._app, t.content);
     }
+    for (const el of this._app.querySelectorAll("raumwerk-live")) el.hass = this._hass;
     if (this._top) {
       this._top = false;
       for (const el of this._app.querySelectorAll("main, .wizard")) el.scrollTo(0, 0);
@@ -190,10 +192,12 @@ class RaumwerkPanel extends HTMLElement {
     let cur = "haus";
     if (page === "sauger") { cur = "sauger"; main = vacuumView(ctx, arg); this._needVacuum(ctx, arg); }
     else if (page === "energie") { cur = "energie"; main = energyView(ctx); }
+    else if (page === "sicherheit") { cur = "sicherheit"; main = securityView(ctx); }
     else if (page === "einstellungen") { cur = "einstellungen"; main = settingsView(ctx, arg); }
     else main = html`<div class="haus ${!floors.length && "solo"}">${floors.length ? this._zones(ctx, floors, floor, room) : ""}<div class="haus-main" data-key="${room?.on ? `r-${room.id}` : `f-${floor?.id}`}">${room?.on ? this._room(ctx, room, floor) : this._floor(ctx, floor)}</div></div>`;
     const menu = this._narrow || hass.dockedSidebar === "always_hidden";
     const lit = floors.flatMap((f) => f.rooms).reduce((n, r) => n + roomStatus(hass, r).lit.length, 0);
+    const date = (o) => new Date().toLocaleString("de-DE", o);
     const news = ctx.admin ? model.newCount : 0;
     const nav = (id, to, ic, label, sub, active) => html`<button class="nt ${cur === id && "on"} ${active && "busy"} n-${id}" ${cur === id && html`aria-current="page"`} data-act="go" data-to="${to}" data-key="n-${id}"><i class="bub">${icon(ic)}</i><span><strong>${label}</strong><small>${sub}</small></span></button>`;
     // Saugroboter und Energie nur, wenn Geräte ausgewählt und eingerichtet sind.
@@ -207,8 +211,8 @@ class RaumwerkPanel extends HTMLElement {
     }
     return html`<div class="app p-${cur} ${room?.on && "in-room"}" data-key="app">
       <header class="top">${menu ? html`<button class="ib" data-act="menu" aria-label="Home-Assistant-Menü">${icon("mdi:menu")}</button>` : ""}
-        <nav>${nav("haus", floor ? `/etage/${encodeURIComponent(floor.id)}` : "/", "mdi:home-variant", "Haus", lit ? `${plural(lit, "Licht", "Lichter")} an` : "Alles dunkel")}${vac ? nav("sauger", "/sauger", "mdi:robot-vacuum", "Saugroboter", vac.state === "unavailable" ? "Nicht erreichbar" : stateText(hass, vac), vac.state === "cleaning") : ""}${energy}</nav>
-        <div class="side">${weatherButton(ctx)}<time>${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</time><button class="ib gear ${cur === "einstellungen" && "on"}" ${cur === "einstellungen" && html`aria-current="page"`} data-act="go" data-to="/einstellungen" title="Einstellungen" aria-label="Einstellungen${news ? `, ${news} neu` : ""}">${icon("mdi:cog")}${news ? html`<em aria-hidden="true">${news}</em>` : ""}</button></div></header>
+        <nav>${nav("haus", floor ? `/etage/${encodeURIComponent(floor.id)}` : "/", "mdi:home-variant", "Haus", lit ? `${plural(lit, "Licht", "Lichter")} an` : "Alles dunkel")}${vac ? nav("sauger", "/sauger", "mdi:robot-vacuum", "Saugroboter", vac.state === "unavailable" ? "Nicht erreichbar" : stateText(hass, vac), vac.state === "cleaning") : ""}${energy}${securityReady(ctx) ? nav("sicherheit", "/sicherheit", "mdi:shield-home", "Sicherheit", securityLine(ctx)) : ""}</nav>
+        <div class="side">${weatherButton(ctx)}<div class="clock"><time>${date({ hour: "2-digit", minute: "2-digit" })}</time><span class="date lg"><b>${date({ weekday: "long" })}</b><small>${date({ day: "numeric", month: "long" })}</small></span><span class="date sm"><b>${date({ weekday: "short" })}</b><small>${date({ day: "numeric", month: "short" })}</small></span></div><button class="ib gear ${cur === "einstellungen" && "on"}" ${cur === "einstellungen" && html`aria-current="page"`} data-act="go" data-to="/einstellungen" title="Einstellungen" aria-label="Einstellungen${news ? `, ${news} neu` : ""}">${icon("mdi:cog")}${news ? html`<em aria-hidden="true">${news}</em>` : ""}</button></div></header>
       ${statusLine(ctx)}
       <main>${main}</main></div>`;
   }
@@ -506,6 +510,10 @@ class RaumwerkPanel extends HTMLElement {
       case "en-show": await this._save({ energy: { show: this._cfg.energy.show === false } }); break;
       case "en-invert": await this._save({ energy: { [`${id}_invert`]: !this._cfg.energy[`${id}_invert`] } }); break;
       case "en-consumer": await this._save({ energy: { consumers: flip(consumers(ctx).map((c) => c.id), id) } }); break;
+      // Sicherheit
+      case "sec-show": await this._save({ security: { show: this._cfg.security.show === false } }); break;
+      case "sec-mode": await this._save({ security: { mode: id } }); break;
+      case "sec-cam": await this._save({ security: { cameras: flip(cameras(ctx), id) } }); break;
       case "presence": await this._save({ head: { presence: id === "helper" ? "helper" : null } }); break;
       case "person": {
         const list = helperPeople(this._cfg);

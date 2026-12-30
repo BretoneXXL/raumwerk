@@ -100,7 +100,7 @@ class Backend(unittest.TestCase):
 
     def test_sections_from_older_version(self):
         old = store.normalize({"rooms": {"a": True}, "meta": {"setup_done": True}})
-        self.assertEqual((old["zones"], old["energy"], old["head"], old["rooms"]), ({}, {}, {}, {"a": True}))
+        self.assertEqual((old["zones"], old["energy"], old["head"], old["security"], old["rooms"]), ({}, {}, {}, {}, {"a": True}))
         self.assertTrue(store.valid({"zones": {"eg": "in"}, "energy": {"solar": "sensor.pv", "consumers": []}, "head": {"status": ["offen"], "weather": "weather.home", "presence": "helper", "people": [{"id": "input_boolean.anna", "name": "Anna"}]}}))
 
     def test_merge_does_not_touch_original(self):
