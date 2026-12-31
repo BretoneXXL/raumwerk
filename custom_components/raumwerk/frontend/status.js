@@ -32,11 +32,45 @@ const calm = (ctx, list, value) => { const l = lost(ctx, list); return l.length 
 
 /** Ein Schloss oder Tor gilt nur als zu, wenn es das auch meldet. */
 const unlocked = (s) => !dead(s) && s.state !== "locked";
-const batteries = (ctx) => {
-  const devs = new Map();
-  for (const room of roomsOf(ctx)) for (const it of room.items) if (it.show && it.deviceId && !it.isVacuum) devs.set(it.deviceId, room.name);
-  return Object.values(ctx.hass.entities || {}).filter((e) => devs.has(e.device_id) && ["sensor", "binary_sensor"].includes(domainOf(e.entity_id)) && cls(ctx, e.entity_id) === "battery").map((e) => ({ id: e.entity_id, room: devs.get(e.device_id) }));
-};
+// Batterien werden in ganz Home Assistant gesucht, nicht nur bei ausgewählten Geräten: Eine Fernbedienung
+// hat oft nichts, was sich im Raum anzeigen ließe, ihre Batterie wird aber trotzdem leer.
+const BATTERY_ID = /(^|[_.])(battery|battery_level|batterie|batteriestand|akku|akkustand)$/;
+function allBatteries(ctx) {
+  const { hass } = ctx;
+  const ent = hass.entities || {};
+  return Object.keys(hass.states).filter((id) => {
+    if (!["sensor", "binary_sensor"].includes(domainOf(id)) || ent[id]?.hidden) return false;
+    // Manche Integrationen vergessen die Geräteklasse; dann zählen Name und Prozentangabe.
+    return cls(ctx, id) === "battery" || (domainOf(id) === "sensor" && !cls(ctx, id) && st(ctx, id).attributes.unit_of_measurement === "%" && BATTERY_ID.test(id));
+  }).map((id) => {
+    const e = ent[id];
+    return { id, room: hass.areas?.[e?.area_id || hass.devices?.[e?.device_id]?.area_id]?.name || "" };
+  });
+}
+/** Was ohnehin ständig geladen wird, ist zunächst nicht dabei: Handys, Saugroboter und der Hausspeicher. */
+function batteryDefaults(ctx) {
+  const ent = ctx.hass.entities || {};
+  const robots = new Set(Object.values(ent).filter((e) => domainOf(e.entity_id) === "vacuum" && e.device_id).map((e) => e.device_id));
+  const store = new Set([ctx.cfg.energy.soc, ...(ctx.ui.energy.prefs?.soc || [])]);
+  return (id) => ent[id]?.platform !== "mobile_app" && !robots.has(ent[id]?.device_id) && !store.has(id);
+}
+function batteries(ctx) {
+  const own = ctx.cfg.head.batteries || {};
+  const std = batteryDefaults(ctx);
+  const level = (x) => num(st(ctx, x.id).state) ?? 101;
+  return allBatteries(ctx).filter((x) => own[x.id] ?? std(x.id)).sort((a, b) => level(a) - level(b) || nameOf(ctx, a.id).localeCompare(nameOf(ctx, b.id), "de"));
+}
+export const batteryPick = (ctx) => batteries(ctx).map((x) => x.id);
+/** Gespeichert werden nur Abweichungen vom Vorschlag. So kommen neue Geräte von selbst dazu. */
+export function batteryChanges(ctx, sel) {
+  const std = batteryDefaults(ctx);
+  const all = allBatteries(ctx);
+  // Entscheidungen zu Batterien behalten, die gerade fehlen, etwa weil eine Integration noch lädt.
+  const away = Object.entries(ctx.cfg.head.batteries || {}).filter(([id]) => !all.some((x) => x.id === id));
+  const diff = [...away, ...all.filter((x) => sel.includes(x.id) !== std(x.id)).map((x) => [x.id, sel.includes(x.id)])];
+  return diff.length ? Object.fromEntries(diff) : null;
+}
+
 export const openings = (ctx) => shown(ctx, (id) => (domainOf(id) === "binary_sensor" && OPENING.has(cls(ctx, id))) || (domainOf(id) === "cover" && GATES.has(cls(ctx, id))));
 export const isOpen = (s) => !dead(s) && (domainOf(s.entity_id) === "cover" ? s.state !== "closed" : s.state === "on");
 
@@ -120,13 +154,20 @@ const AREAS = {
     },
   },
   batterien: {
-    label: "Batterien der Geräte", icon: "mdi:battery", suggest: true,
+    label: "Batterien", icon: "mdi:battery", suggest: true,
     list: batteries,
     get(ctx, list) {
       const low = (x) => (domainOf(x.id) === "binary_sensor" ? st(ctx, x.id).state === "on" : (num(st(ctx, x.id).state) ?? 100) <= LOW);
       const hot = list.filter(low);
       const r = rows(ctx, list, low);
-      return hot.length ? { value: hot.length === 1 ? "Batterie schwach" : `${hot.length} Batterien schwach`, detail: names(hot.map((x) => deviceName(ctx, x.id))), tone: "warn", icon: "mdi:battery-alert-variant-outline", rows: r } : { ...calm(ctx, list, "Batterien gut"), rows: r };
+      // Ein Gerät mit Prozentwert und eigener Warnung zählt nur einmal.
+      const weak = uniq(hot.map((x) => deviceName(ctx, x.id)));
+      if (hot.length) return { value: weak.length === 1 ? "Batterie schwach" : `${weak.length} Batterien schwach`, detail: names(weak), tone: "warn", icon: "mdi:battery-alert-variant-outline", rows: r };
+      // Fernbedienungen melden sich nach einem Neustart oft erst beim nächsten Tastendruck: unbekannt ist kein Ausfall.
+      const quiet = list.filter((x) => st(ctx, x.id).state === "unknown");
+      if (quiet.length === list.length) return { value: "Batteriestand unbekannt", tone: "", rows: r };
+      const v = calm(ctx, list.filter((x) => !quiet.includes(x)), "Batterien gut");
+      return { ...v, detail: v.detail || (quiet.length ? `${quiet.length} ohne Angabe` : ""), rows: r };
     },
   },
   licht: {
@@ -202,7 +243,18 @@ export function statusLine(ctx) {
 export function statusDialog(ctx, dlg) {
   const e = entry(ctx, dlg.id);
   return html`<h2>${e?.label || "Status"}</h2>${e?.rows?.length ? html`<ul class="opts">${e.rows.map((r) => r.toggle ? html`<li class="duo" data-key="${r.id}"><button class="opt" data-act="more" data-id="${r.id}">${icon(r.icon)}<span><strong>${r.name}</strong><small>${r.value}</small></span></button><button class="sw" role="switch" aria-checked="${r.on ? "true" : "false"}" aria-label="${r.name} ist zu Hause" data-act="svc" data-id="${r.id}" data-svc="${r.on ? "turn_off" : "turn_on"}"><i></i></button></li>` : html`<li data-key="${r.id || r.to}"><button class="opt ${r.hot && "hot"}" ${r.to ? html`data-act="go" data-to="${r.to}"` : html`data-act="more" data-id="${r.id}"`}>${icon(r.icon)}<span><strong>${r.name}</strong>${r.sub ? html`<small>${r.sub}</small>` : ""}</span><b>${r.value}</b></button></li>`)}</ul>` : html`<p class="hint">Hier gibt es gerade nichts zu zeigen.</p>`}
-    <footer><button class="btn" data-act="close">Schließen</button></footer>`;
+    <footer>${ctx.admin && dlg.id === "batterien" ? html`<button class="btn" data-act="dialog" data-type="batteries">Auswählen</button>` : ""}<button class="btn" data-act="close">Schließen</button></footer>`;
+}
+
+export function batteryDialog(ctx, dlg) {
+  const q = dlg.q.trim().toLowerCase();
+  const all = allBatteries(ctx).filter((x) => !q || `${nameOf(ctx, x.id)} ${deviceName(ctx, x.id)} ${x.room} ${x.id}`.toLowerCase().includes(q)).sort((a, b) => nameOf(ctx, a.id).localeCompare(nameOf(ctx, b.id), "de"));
+  return html`<h2>Batterien auswählen</h2><p class="hint">Alle Batterien aus Home Assistant. Handys, Saugroboter und Hausspeicher sind zunächst nicht dabei, weil sie regelmäßig geladen werden.</p><label class="search">${icon("mdi:magnify")}<input type="search" placeholder="Suchen" value="${dlg.q}" data-input="dialog-q" aria-label="Suchen"></label>
+    <div class="scroll">${all.length ? html`<ul class="opts">${all.map((x) => {
+      const on = dlg.sel.includes(x.id);
+      return html`<li data-key="${x.id}"><button class="opt" role="checkbox" aria-checked="${on ? "true" : "false"}" data-act="auto-pick" data-id="${x.id}"><i class="ck">${on ? icon("mdi:check") : ""}</i><span><strong>${nameOf(ctx, x.id)}</strong><small>${x.room || "Ohne Raum"}</small></span><b>${stateText(ctx.hass, st(ctx, x.id))}</b></button></li>`;
+    })}</ul>` : html`<p class="hint">Nichts gefunden.</p>`}</div>
+    <footer><button class="btn" data-act="close">Abbrechen</button><button class="btn main" data-act="batteries-save">${dlg.sel.length} übernehmen</button></footer>`;
 }
 
 // ---------------------------------------------------------------- Einstellungen
@@ -211,6 +263,7 @@ export function statusSettings(ctx) {
   const { hass, cfg, ui } = ctx;
   const keys = statusKeys(ctx);
   const fits = suggested(ctx);
+  const cells = allBatteries(ctx).length;
   const info = (k) => (k.startsWith(PRE) ? { label: nameOf(ctx, k.slice(2)), icon: iconFor(k.slice(2), hass.states[k.slice(2)]) } : AREAS[k]) || { label: k, icon: "mdi:shape-outline" };
   const now = (e) => [e.value, e.detail !== e.label && e.detail].filter(Boolean).join(", ");
   const line = (k, tools, tag) => {
@@ -225,6 +278,7 @@ export function statusSettings(ctx) {
   const hits = q.length < 2 ? [] : Object.keys(hass.states).filter((id) => !keys.includes(PRE + id) && !hass.entities?.[id]?.hidden && `${id} ${nameOf(ctx, id)}`.toLowerCase().includes(q)).sort((a, b) => nameOf(ctx, a).localeCompare(nameOf(ctx, b), "de"));
   return html`<section class="inbox" data-key="st-now"><header><h3>In der Statuszeile</h3>${cfg.head.status ? html`<button class="link" data-act="st-reset">Vorschlag wiederherstellen</button>` : html`<small>Vorschlag von Raumwerk</small>`}</header>
       ${keys.length ? html`<ul class="devs">${keys.map((k, i) => line(k, html`<div class="btns"><button class="ib" data-act="st-move" data-id="${k}" data-d="-1" aria-label="${info(k).label} nach vorn" ${!i && html`disabled`}>${icon("mdi:arrow-up")}</button><button class="ib" data-act="st-move" data-id="${k}" data-d="1" aria-label="${info(k).label} nach hinten" ${i === keys.length - 1 && html`disabled`}>${icon("mdi:arrow-down")}</button><button class="ib" data-act="st-del" data-id="${k}" aria-label="${info(k).label} entfernen">${icon("mdi:close")}</button></div>`))}</ul>` : html`<p class="hint">Die Statuszeile ist leer und wird nicht angezeigt.</p>`}</section>
+    ${cells ? html`<section class="inbox" data-key="st-bat"><header><h3>Batterien</h3></header><ul class="devs"><li class="dev"><div class="dev-main"><div class="dev-id">${icon("mdi:battery")}<span><strong>Überwachte Batterien</strong><small>${batteries(ctx).length} von ${cells} ausgewählt, neue Geräte kommen von selbst dazu</small></span></div><button class="btn" data-act="dialog" data-type="batteries">Auswählen</button></div></li></ul></section>` : ""}
     ${more.length + extra.length ? html`<section class="inbox" data-key="st-more"><header><h3>Außerdem möglich</h3></header><ul class="devs">${[...more, ...extra].map((k) => line(k, add(k), fits.includes(k) || k.startsWith(PRE) ? "Vorschlag" : ""))}</ul></section>` : ""}
     <section class="inbox" data-key="st-any"><header><h3>Beliebige Entität ergänzen</h3></header><label class="search">${icon("mdi:magnify")}<input type="search" placeholder="Name oder Entitäts-ID" value="${ui.search}" data-input="search" aria-label="Entität suchen"></label>
       ${hits.length ? html`<ul class="devs">${hits.slice(0, 12).map((id) => line(PRE + id, add(PRE + id)))}</ul>${hits.length > 12 ? html`<p class="hint">${hits.length - 12} weitere Treffer. Gib mehr vom Namen ein.</p>` : ""}` : q.length > 1 ? html`<p class="hint">Keine Entität passt zu „${ui.search}“.</p>` : ""}</section>`;

@@ -5,7 +5,7 @@ import { roomGroups } from "./tiles.js";
 import { wizardView, wizardSteps, wizardChanges, settingsView, choice, roomChoice } from "./setup.js";
 import { vacuumView, vacuumDialog, vacuumOn, loadVacuum, chosenAutos, savedHelpers, helpersOf, buildAutomation } from "./vacuum.js";
 import { energyView, energyReady, readPrefs, loadStats, live, consumers, fmtW } from "./energy.js";
-import { statusLine, statusDialog, statusKeys } from "./status.js";
+import { statusLine, statusDialog, statusKeys, batteryDialog, batteryPick, batteryChanges } from "./status.js";
 import { securityView, securityReady, securityLine, cameras } from "./security.js";
 import { helperPeople } from "./presence.js";
 import { weatherButton, weatherDialog, weatherId, forecastTypes } from "./weather.js";
@@ -177,7 +177,7 @@ class RaumwerkPanel extends HTMLElement {
       const ctx = this._ctx();
       this._needWeather(ctx);
       const dlg = this.ui.dialog;
-      out = html`${this._setup() ? wizardView(ctx) : this._frame(ctx)}${dlg ? html`<div class="veil" data-key="veil" data-act="veil"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1">${({ status: statusDialog, weather: weatherDialog }[dlg.type] || vacuumDialog)(ctx, dlg)}</div></div>` : ""}${this.ui.toast ? html`<div class="toast" role="status" data-key="toast">${this.ui.toast}</div>` : ""}`;
+      out = html`${this._setup() ? wizardView(ctx) : this._frame(ctx)}${dlg ? html`<div class="veil" data-key="veil" data-act="veil"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1">${({ status: statusDialog, weather: weatherDialog, batteries: batteryDialog }[dlg.type] || vacuumDialog)(ctx, dlg)}</div></div>` : ""}${this.ui.toast ? html`<div class="toast" role="status" data-key="toast">${this.ui.toast}</div>` : ""}`;
     }
     const s = String(out);
     if (s !== this._last) {
@@ -566,7 +566,7 @@ class RaumwerkPanel extends HTMLElement {
         break;
       }
       case "dialog":
-        ui.dialog = { type: d.type, id, q: "", sel: d.type === "autos" ? chosenAutos(ctx, id, ui.vac[id]) : d.type === "helpers" ? savedHelpers(ctx, id) : [], kind: "", days: ["mon", "tue", "wed", "thu", "fri"], time: "10:00", from: "08:00", to: "20:00", wait: 10, rooms: [], conds: {}, helper: "", toState: "on" };
+        ui.dialog = { type: d.type, id, q: "", sel: d.type === "autos" ? chosenAutos(ctx, id, ui.vac[id]) : d.type === "helpers" ? savedHelpers(ctx, id) : d.type === "batteries" ? batteryPick(ctx) : [], kind: "", days: ["mon", "tue", "wed", "thu", "fri"], time: "10:00", from: "08:00", to: "20:00", wait: 10, rooms: [], conds: {}, helper: "", toState: "on" };
         this._later();
         setTimeout(() => this.shadowRoot.querySelector(".dialog")?.focus(), 60);
         break;
@@ -574,6 +574,7 @@ class RaumwerkPanel extends HTMLElement {
       case "map-set": if (await this._save({ vac: { [dlg.id]: { ...this._cfg.vac[dlg.id], map: id } } })) this._close(); break;
       case "auto-pick": dlg.sel = flip(dlg.sel, id); break;
       case "autos-save": if (await this._save({ vac: { [dlg.id]: { ...this._cfg.vac[dlg.id], autos: dlg.sel } } })) this._close(); break;
+      case "batteries-save": if (await this._save({ head: { batteries: batteryChanges(ctx, dlg.sel) } })) this._close(); break;
       case "helpers-save": if (await this._save({ vac: { [dlg.id]: { ...this._cfg.vac[dlg.id], helpers: dlg.sel } } })) this._close(); break;
       case "vac-show": await this._save({ vac: { show: !vacuumOn(this._cfg) } }); break;
       case "tpl": dlg.kind = id; if (id === "helper") dlg.helper ||= helpersOf(ctx, dlg.id)[0]; break;

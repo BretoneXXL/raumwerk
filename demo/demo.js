@@ -51,6 +51,12 @@ lamp("kind", "Kinderzimmer Mond", "kind", 20); shade("kind", "Kinderzimmer Rolll
 lamp("buero", "Schreibtischlampe", "buero", 0); dev("airq", "Raumluftsensor", "buero", "IKEA", [["sensor.co2", "1180", { device_class: "carbon_dioxide", unit_of_measurement: "ppm", friendly_name: "Raumluftsensor CO₂" }], ["sensor.buero_t", "22.4", { device_class: "temperature", unit_of_measurement: "°C", friendly_name: "Raumluftsensor Temperatur" }]]);
 lamp("hobby", "Werkbank", "hobby", 0); dev("heiz", "Wärmepumpe", "technik", "Vaillant", [["water_heater.ww", "eco", { temperature: 50, current_temperature: 48.5 }], ["sensor.vorlauf", "34.1", { device_class: "temperature", unit_of_measurement: "°C", friendly_name: "Wärmepumpe Vorlauf" }]]);
 lamp("terrasse", "Terrasse Wandlicht", "terrasse", 45); lamp("abstell", "Abstellraum Licht", "abstell", 0); shade("garage", "Garagentor", "einfahrt", 0, "garage"); lamp("garten", "Gartenlicht", "garten", 0);
+// Fernbedienungen: nur Batterie (Diagnose) und Ereignisse, also nichts, was im Raum erscheinen könnte.
+const BAT = { device_class: "battery", unit_of_measurement: "%" };
+dev("hue_dim", "Hue Dimmschalter", "schlafen", "Signify", [["sensor.dimmer_battery", "9", { ...BAT, friendly_name: "Hue Dimmschalter Batterie" }, { entity_category: "diagnostic" }], ["binary_sensor.dimmer_low", "on", { device_class: "battery", friendly_name: "Hue Dimmschalter Batterie schwach" }, { entity_category: "diagnostic" }]]);
+dev("tradfri", "TRÅDFRI Fernbedienung", null, "IKEA", [["sensor.tradfri_battery", "74", { unit_of_measurement: "%", friendly_name: "TRÅDFRI Fernbedienung Batterie" }, { entity_category: "diagnostic" }]]);
+dev("styrbar", "STYRBAR Fernbedienung", "wohnen", "IKEA", [["sensor.styrbar_battery", "unknown", { ...BAT, friendly_name: "STYRBAR Fernbedienung Batterie" }, { entity_category: "diagnostic" }]]);
+dev("iphone", "iPhone von Demo", null, "Apple", [["sensor.iphone_battery_level", "15", { ...BAT, friendly_name: "iPhone Batterie" }, { platform: "mobile_app" }]]);
 dev("tv_box", "Apple TV", null, "Apple", [["media_player.appletv", "idle", { supported_features: 0 }]]); dev("phone", "Telefon von Demo", null, "Apple", [["sensor.phone_ssid", "Heimnetz", { friendly_name: "Telefon SSID" }]]);
 dev("wetter", "Wetterdienst", null, "Met", [["sensor.wetter_uv", "1", {}]], { entry_type: "service" });
 S.states["input_boolean.urlaub"] = { entity_id: "input_boolean.urlaub", state: "off", attributes: { friendly_name: "Urlaubsmodus" } };
@@ -133,6 +139,8 @@ const hass = {
   ...S, user: { is_admin: !location.search.includes("gast") }, themes: { darkMode: location.search.includes("dunkel") }, dockedSidebar: "docked",
   hassUrl: (p) => (p.startsWith("/api/camera_proxy_stream/camera.garten") ? window.demoMjpeg || S.states["camera.garten"].attributes.entity_picture : p),
   formatEntityState: (st, v = st.state) => {
+    if (v === "unknown" || v === "unavailable") return v === "unknown" ? "Unbekannt" : "Nicht verfügbar";
+    if (st.attributes.device_class === "battery" && st.entity_id.startsWith("binary_sensor")) return v === "on" ? "Schwach" : "Normal";
     if (st.entity_id.startsWith("binary_sensor")) return ["door", "window"].includes(st.attributes.device_class) ? (v === "on" ? "Offen" : "Zu") : v === "on" ? "Erkannt" : "Ruhig";
     const u = st.attributes.unit_of_measurement;
     return WORDS[v] || (u ? `${Number(v).toLocaleString("de-DE")} ${u}` : v);

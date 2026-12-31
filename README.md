@@ -31,7 +31,8 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 
 **Statuszeile.** Zwischen Reitern und Inhalt steht auf jeder Seite das Wichtigste aus dem ganzen Haus. Auffälliges ist farbig, ein Tipp zeigt die Einzelheiten.
 
-- Raumwerk schlägt vor, was zu deinen Geräten passt: Rauch, Gas und Wasser, Alarmanlage, offene Fenster, Türen und Tore, Schlösser, Anwesenheit, Temperatur und Heizung, CO₂ (ab 1000 ppm) und schwache Batterien (ab 20 %). Gezählt werden nur ausgewählte Räume und Geräte.
+- Raumwerk schlägt vor, was zu deinen Geräten passt: Rauch, Gas und Wasser, Alarmanlage, offene Fenster, Türen und Tore, Schlösser, Anwesenheit, Temperatur und Heizung, CO₂ (ab 1000 ppm) und schwache Batterien (ab 20 %). Gezählt werden nur ausgewählte Räume und Geräte, außer bei den Batterien.
+- **Batterien** sucht Raumwerk in ganz Home Assistant, also auch bei Fernbedienungen und Geräten ohne Raum. Handys, Saugroboter und Hausspeicher sind zunächst nicht dabei. Welche überwacht werden, wählst du unter Einstellungen → Status und Wetter → Batterien.
 - Unter Einstellungen → Status und Wetter lässt sich alles entfernen, sortieren und um Licht, Medien, Stromverbrauch, Updates oder jede beliebige Entität ergänzen. Müllabfuhr und Haushaltsgeräte werden dort eigens vorgeschlagen.
 - Solange du nichts änderst, wächst der Vorschlag mit deinem Haus mit. Danach gilt deine Liste, bis du den Vorschlag wiederherstellst.
 
