@@ -64,6 +64,11 @@ S.states["input_boolean.urlaub"] = { entity_id: "input_boolean.urlaub", state: "
 // Klima: Bad zu feucht, Garten draußen, Hobbyraum ohne Statistik und gerade nicht erreichbar.
 const klima = (id, name, area, t, h) => dev(`k_${id}`, name, area, "Aqara", [[`sensor.${id}_t`, t, { device_class: "temperature", unit_of_measurement: "°C", friendly_name: `${name} Temperatur` }], [`sensor.${id}_h`, h, { device_class: "humidity", unit_of_measurement: "%", friendly_name: `${name} Feuchte` }]]);
 klima("bad_klima", "Gästebad Klimasensor", "bad", "23.6", "74"); klima("garten_klima", "Gartensensor", "garten", "3.2", "86"); klima("hobby_klima", "Hobbyraum Sensor", "hobby", "unavailable", "unavailable"); klima("kind_klima", "Kinderzimmer Sensor", "kind", "20.4", "47");
+const HEAT = { hvac_modes: ["off", "heat", "auto"], min_temp: 5, max_temp: 25, target_temp_step: 0.5 };
+dev("wohnen2", "Wohnzimmer Fußbodenheizung", "wohnen", "Shelly", [["climate.wohnen2", "auto", { ...HEAT, temperature: 20, current_temperature: 21.1, hvac_action: "idle" }]]);
+dev("hobbyheiz", "Hobbyraum Heizlüfter", "hobby", "Eve", [["climate.hobby", "off", { ...HEAT, temperature: 16, hvac_action: "off" }]]);
+dev("split", "Arbeitszimmer Klimagerät", "buero", "Daikin", [["climate.split", "heat_cool", { hvac_modes: ["off", "heat", "cool", "heat_cool"], target_temp_low: 20, target_temp_high: 24, temperature: null, hvac_action: "cooling" }]]);
+dev("abstellheiz", "Abstellraum Heizkörper", "abstell", "Eve", [["climate.abstell", "heat", { ...HEAT, temperature: 12 }]]);
 const NO_STATS = new Set(["sensor.hobby_klima_t", "sensor.hobby_klima_h", "sensor.kind_klima_t"]);
 /** Erfundener Tagesgang um den aktuellen Wert; außen und im Bad schwankt es stärker. */
 const wobble = (id, now, t) => { const seed = [...id].reduce((a, c) => a + c.charCodeAt(0), 0); const day = (t / 864e5) * 2 * Math.PI; const k = /garten/.test(id) ? 4 : /feuchte|_h$/.test(id) ? 6 : 0.9; const at = (x) => Math.sin(x + seed) + 0.4 * Math.sin(3.3 * x + seed); return now + k * (at(day) - at((Date.now() / 864e5) * 2 * Math.PI)); };
@@ -145,7 +150,7 @@ const auto = (id, name, on = "on") => { S.states[`automation.${id}`] = { entity_
 auto("robi_morgens", "Robi werktags um 10"); auto("robi_leer", "Robi: Staubbehälter leeren", "off"); auto("licht_abend", "Abendlicht im Flur"); auto("rollo", "Rollläden bei Sonnenaufgang");
 S.states["script.fruehjahrsputz"] = { entity_id: "script.fruehjahrsputz", state: "off", attributes: { friendly_name: "Frühjahrsputz" } };
 
-const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco", home: "Zu Hause", not_home: "Unterwegs", sunny: "Sonnig", cloudy: "Bewölkt", partlycloudy: "Teilweise bewölkt", rainy: "Regen" };
+const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", cooling: "Kühlt", heat_cool: "Heizen/Kühlen", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco", home: "Zu Hause", not_home: "Unterwegs", sunny: "Sonnig", cloudy: "Bewölkt", partlycloudy: "Teilweise bewölkt", rainy: "Regen" };
 let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, head: {}, security: {}, climate: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
 const subs = new Set();
 const calls = (window.demoCalls = []);

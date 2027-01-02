@@ -57,6 +57,8 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 
 **Klima.** Temperatur und Luftfeuchtigkeit im ganzen Haus und je Raum, mit aktuellem Wert, Einordnung und Verlauf (24 Stunden, 7 und 30 Tage, auch als Tabelle).
 
+- Über den Karten wählst du zwischen dem ganzen Haus und einer einzelnen Etage. Die Wahl gilt für Übersicht, Räume und Tabelle, jedes Gerät merkt sie sich.
+- Hat ein Raum eine Heizung oder Klimaanlage, stehen dort auch eingestellte Temperatur und Modus. Ein Tipp öffnet das Thermostat.
 - **Schwellenwerte** unter Einstellungen → Klima: je vier Grenzen für Temperatur und Luftfeuchtigkeit. Voreingestellt gilt 19 bis 24 °C als angenehm und 40 bis 60 % als gut. Räume können eigene Werte bekommen, ohne Einordnung bleiben oder ausgeblendet werden.
 - Die Übersicht zeigt den mittleren Raum sowie den niedrigsten und höchsten. Räume ohne Einordnung zählen dort nicht mit; Außenbereich und Technikräume sind so voreingestellt.
 - Misst ein Raum mehrfach, gilt der Sensor, der dem Bereich in Home Assistant zugeordnet ist, sonst der mittlere Wert. Fehlt ein Sensor, zählt das Thermostat.

@@ -31,13 +31,16 @@ const svc = (id, service, ic, label, extra) => btn("svc", ic, label, html`data-i
 const slider = (id, kind, value, label) => html`<input class="slider" type="range" min="0" max="100" value="${value}" style="--v:${value}%" data-slide="${kind}" data-id="${id}" aria-label="${label}">`;
 const toggle = (id, on, label) => html`<button class="sw" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${label}" data-act="svc" data-id="${id}" data-svc="${on ? "turn_off" : "turn_on"}"><i></i></button>`;
 
+// Eine Gruppe wird nie auf zwei Spalten verteilt, sonst steht ihre Überschrift allein. Lange Gruppen nutzen die ganze Breite.
+const span = (n, max) => (n > max ? "wide" : "");
+
 export function roomGroups(ctx, room, ids) {
   const { hass } = ctx;
   const out = GROUPS.map(([title, domains]) => [title, ids.filter((id) => domains.includes(domainOf(id)))])
     .filter(([, l]) => l.length)
-    .map(([title, l]) => html`<section class="group" data-key="g-${title}"><h2>${title}</h2><div class="tiles">${l.map((id) => tile(ctx, id, room))}</div></section>`);
+    .map(([title, l]) => html`<section class="group ${span(l.length, 4)}" data-key="g-${title}"><h2>${title}</h2><div class="tiles">${l.map((id) => tile(ctx, id, room))}</div></section>`);
   const readings = ids.filter((id) => ["sensor", "binary_sensor"].includes(domainOf(id)));
-  if (readings.length) out.push(html`<section class="group" data-key="g-werte"><h2>Messwerte und Melder</h2><div class="readings">${readings.map((id) => {
+  if (readings.length) out.push(html`<section class="group ${span(readings.length, 8)}" data-key="g-werte"><h2>Messwerte und Melder</h2><div class="readings">${readings.map((id) => {
     const st = hass.states[id];
     const dc = st?.attributes.device_class;
     const warn = domainOf(id) === "binary_sensor" && st?.state === "on" && (OPENING.has(dc) || ["smoke", "gas", "moisture", "carbon_monoxide"].includes(dc));

@@ -1,5 +1,5 @@
 // Klima: Temperatur und Luftfeuchtigkeit im ganzen Haus und je Raum, mit Verlauf und Einordnung.
-import { html, icon, num, fmtNum, plural } from "./util.js";
+import { html, icon, num, dead, fmtNum, plural, stateText, attrText, shortName, local } from "./util.js";
 import { roomStatus } from "./model.js";
 
 export const KINDS = {
@@ -34,12 +34,31 @@ function measured(ctx) {
     const room = { ...r, zone: f.zone };
     const s = roomStatus(ctx.hass, r);
     return { room, s, temp: s.tempSrc, hum: s.humSrc };
-  })).filter((x) => x.temp || x.hum);
+  })).filter((x) => x.temp || x.hum || x.s.climates.length);
 }
 const visible = (ctx) => measured(ctx).filter((x) => modeOf(ctx, x.room) !== "hide");
 export const climatePossible = (ctx) => measured(ctx).length > 0;
 export const climateOn = (cfg) => cfg.climate.show !== false;
 export const climateReady = (ctx) => climateOn(ctx.cfg) && visible(ctx).length > 0;
+
+/** Heizungen und Klimageräte eines Raums: eingestellte Temperatur, Modus und was sie gerade tun. */
+function heaters(ctx, x) {
+  return x.s.climates.map((id) => {
+    const s = ctx.hass.states[id];
+    const a = s?.attributes || {};
+    const kind = (a.hvac_modes || []).includes("cool") ? "Klimaanlage" : "Heizung";
+    const name = x.s.climates.length > 1 ? shortName(a.friendly_name || id, x.room.name) : kind;
+    if (dead(s)) return { id, name, mode: "Nicht erreichbar", lost: true, target: "", act: "" };
+    const t = num(a.temperature ?? null);
+    const lo = num(a.target_temp_low ?? null);
+    const hi = num(a.target_temp_high ?? null);
+    // Ausgeschaltete Geräte melden oft noch den letzten Sollwert; er gilt dann nicht.
+    const target = s.state === "off" ? "" : t !== null ? fmt("temp", t) : lo !== null && hi !== null ? `${fmt("temp", lo)} bis ${fmt("temp", hi)}` : "";
+    const act = a.hvac_action && a.hvac_action !== "off" ? attrText(ctx.hass, s, "hvac_action", a.hvac_action) : "";
+    return { id, name, mode: stateText(ctx.hass, s), target, act, active: ["heating", "preheating", "cooling"].includes(a.hvac_action) };
+  });
+}
+const heatText = (h) => [h.target, h.mode].filter(Boolean).join(", ");
 
 /** Für die Übersicht zählen eingeordnete Räume. Ein Vorlauffühler im Technikraum verfälscht sie so nicht. */
 function overview(ctx, list) {
@@ -55,7 +74,7 @@ export const climateMid = (ctx, kind) => mid(values(overview(ctx, visible(ctx)),
 
 export function climateLine(ctx) {
   const out = ["temp", "hum"].map((k) => [k, climateMid(ctx, k)]).filter(([, v]) => v !== null).map(([k, v]) => fmt(k, v));
-  return out.join(" · ") || "Nicht erreichbar";
+  return out.join(" · ") || (climateSources(ctx).length ? "Nicht erreichbar" : "Heizung");
 }
 
 // ---------------------------------------------------------------- Verlauf
@@ -226,12 +245,20 @@ function lineChart(ctx, d, { key, kind, name, pts, zone, band, tip }) {
 
 // ---------------------------------------------------------------- Seite
 
+/** Etagen mit Klimawerten. Die Wahl merkt sich jedes Gerät; gibt es die Etage nicht mehr, gilt das ganze Haus. */
+function scopes(ctx, list) {
+  const floors = ctx.model.floors.filter((f) => list.some((x) => x.room.floorId === f.id && (x.temp || x.hum)));
+  return { floors, cur: floors.length > 1 ? floors.find((f) => f.id === local.get("climate-floor")) : undefined };
+}
+
 const badge = (r) => (r ? html`<span class="lv l-${r.tone}">${icon(r.icon)}${r.text}</span>` : "");
 
 export function climateView(ctx) {
   const c = ctx.ui.climate;
   if (!climateReady(ctx)) return html`<div class="empty">${icon("mdi:thermometer")}<h1>${climateOn(ctx.cfg) ? "Noch keine Klimawerte" : "Klima ist ausgeschaltet"}</h1><p>${climateOn(ctx.cfg) ? "Wähle in den Räumen Geräte aus, die Temperatur oder Luftfeuchtigkeit messen." : "Der Reiter lässt sich in den Einstellungen wieder einschalten."}</p>${ctx.admin ? html`<button class="btn main" data-act="go" data-to="/einstellungen/${climateOn(ctx.cfg) ? "geraete" : "klima"}">${climateOn(ctx.cfg) ? "Geräte auswählen" : "Einstellungen öffnen"}</button>` : ""}</div>`;
-  const list = visible(ctx);
+  const every = visible(ctx);
+  const { floors, cur } = scopes(ctx, every);
+  const list = cur ? every.filter((x) => x.room.floorId === cur.id) : every;
   const main = overview(ctx, list);
   const d = c.data;
   const inside = list.filter((x) => x.room.zone === "in");
@@ -239,14 +266,15 @@ export function climateView(ctx) {
   const short = d ? list.filter((x) => [x.temp, x.hum].some((s) => s && d.short.includes(srcKey(s)))).map((x) => x.room.name) : [];
   return html`<header class="head"><div><h1>Klima</h1><p>${summary(ctx, list)}</p></div></header>
     <div class="kl-bar"><div class="seg" role="radiogroup" aria-label="Zeitraum">${Object.entries(RANGES).map(([k, l]) => html`<button role="radio" aria-checked="${k === c.range ? "true" : "false"}" data-act="cl-range" data-id="${k}">${l}</button>`)}</div>${d ? html`<button class="link" data-act="cl-table" aria-pressed="${c.table ? "true" : "false"}">${c.table ? "Als Diagramme" : "Als Tabelle"}</button>` : ""}</div>
+    ${floors.length > 1 ? html`<div class="chips kl-floors" role="radiogroup" aria-label="Bereich der Übersicht">${[{ id: "", name: "Ganzes Haus" }, ...floors].map((f) => html`<button class="chip ${f.id === (cur?.id || "") && "on"}" role="radio" aria-checked="${f.id === (cur?.id || "") ? "true" : "false"}" data-act="cl-floor" data-id="${f.id}">${f.name}</button>`)}</div>` : ""}
     ${c.error ? html`<p class="hint kl-note">Der Verlauf lässt sich nicht laden: ${c.error}</p>` : short.length ? html`<p class="hint kl-note">Für ${short.join(", ")} reicht der Verlauf höchstens 7 Tage zurück, weil es dort keine Langzeitstatistik gibt.</p>` : ""}
     <div class="kl ${c.loading && d && "busy"}">${d && c.table ? table(ctx, d, list) : html`
-      <section class="kl-top" aria-label="Alle Räume">${Object.keys(KINDS).map((k) => overviewCard(ctx, d, main, k))}</section>
+      <section class="kl-top" aria-label="Übersicht ${cur?.name || "Ganzes Haus"}">${Object.keys(KINDS).map((k) => overviewCard(ctx, d, main, k, cur?.name || "Ganzes Haus"))}</section>
       ${[["Räume", inside], ["Draußen", outside]].map(([title, l]) => (l.length ? html`<section data-key="kl-${title}"><h2 class="kl-h">${title}</h2><div class="kl-rooms">${l.map((x) => roomCard(ctx, d, x))}</div></section>` : ""))}`}</div>`;
 }
 
 function summary(ctx, list) {
-  const rated = list.filter((x) => ["general", "own"].includes(modeOf(ctx, x.room)));
+  const rated = list.filter((x) => (x.temp || x.hum) && ["general", "own"].includes(modeOf(ctx, x.room)));
   if (!rated.length) return plural(list.length, "Raum", "Räume");
   const off = rated.filter((x) => Object.keys(KINDS).some((k) => { const r = x[k] && rate(k, x[k].value, limitsOf(ctx, x.room, k)); return r && r.tone !== "ok"; }));
   const lost = rated.filter((x) => Object.keys(KINDS).some((k) => x[k] && x[k].value === null));
@@ -257,12 +285,14 @@ function summary(ctx, list) {
 
 const waiting = (ctx) => (ctx.ui.climate.error ? "" : html`<p class="hint nodata">Verlauf wird geladen …</p>`);
 
-function overviewCard(ctx, d, list, kind) {
+function overviewCard(ctx, d, list, kind, scope) {
   const K = KINDS[kind];
   const rooms = list.filter((x) => x[kind]);
   const now = rooms.filter((x) => x[kind].value !== null).sort((a, b) => b[kind].value - a[kind].value);
   if (!rooms.length) return "";
   const m = mid(now.map((x) => x[kind].value));
+  // Nur ein Raum: dann wie in seiner Karte mit Einordnung statt Vergleich.
+  const lim = rooms.length === 1 ? limitsOf(ctx, rooms[0].room, kind) : null;
   let chart = waiting(ctx);
   if (d) {
     const all = rooms.map((x) => seriesOf(d, x[kind]));
@@ -271,10 +301,10 @@ function overviewCard(ctx, d, list, kind) {
       return v.length ? { v: mid(v), lo: Math.min(...v), hi: Math.max(...v) } : null;
     });
     const many = rooms.length > 1;
-    chart = lineChart(ctx, d, { key: `all-${kind}`, kind, name: `${K.title} im ganzen Haus`, pts, band: many, tip: (p) => (many ? html`<span>${fmt(kind, p.lo)} bis ${fmt(kind, p.hi)}</span>` : "") });
+    chart = lineChart(ctx, d, { key: `all-${kind}`, kind, name: `${K.title}, ${scope}`, pts, band: many, zone: lim && [lim[1], lim[2]], tip: (p) => (many ? html`<span>${fmt(kind, p.lo)} bis ${fmt(kind, p.hi)}</span>` : "") });
   }
   return html`<section class="card k-${kind}" data-key="kl-${kind}"><header><h2>${K.title}</h2><small>${rooms.length > 1 ? `Mittlerer von ${plural(rooms.length, "Raum", "Räumen")}` : rooms[0].room.name}</small></header>
-    <div class="kl-now"><p class="hero">${m === null ? "–" : fmt(kind, m)}</p>${now.length > 1 ? html`<p class="ends"><span>${icon("mdi:arrow-up")}<b>${fmt(kind, now[0][kind].value)}</b>${now[0].room.name}</span><span>${icon("mdi:arrow-down")}<b>${fmt(kind, now[now.length - 1][kind].value)}</b>${now[now.length - 1].room.name}</span></p>` : ""}</div>
+    <div class="kl-now"><p class="hero">${m === null ? "–" : fmt(kind, m)}</p>${badge(rate(kind, m, lim))}${now.length > 1 ? html`<p class="ends"><span>${icon("mdi:arrow-up")}<b>${fmt(kind, now[0][kind].value)}</b>${now[0].room.name}</span><span>${icon("mdi:arrow-down")}<b>${fmt(kind, now[now.length - 1][kind].value)}</b>${now[now.length - 1].room.name}</span></p>` : ""}</div>
     ${chart}${d && rooms.length > 1 ? html`<div class="legend"><span><i class="lg-ln"></i>Mittlerer Raum</span><span><i class="lg-band"></i>Niedrigster bis höchster Raum</span></div>` : ""}
     ${rooms.length > 1 ? compare(ctx, [...now, ...rooms.filter((x) => x[kind].value === null)], kind) : ""}</section>`;
 }
@@ -295,22 +325,24 @@ function compare(ctx, rooms, kind) {
 }
 
 function roomCard(ctx, d, x) {
-  return html`<article class="card kl-room" data-key="kr-${x.room.id}"><button class="kl-go" data-act="go" data-to="/raum/${encodeURIComponent(x.room.id)}"><i class="bub">${icon(x.room.icon)}</i><span><strong>${x.room.name}</strong>${x.s.heating ? html`<small>heizt</small>` : ""}</span>${icon("mdi:chevron-right")}</button>
-    <div class="kl-pair">${Object.keys(KINDS).filter((k) => x[k]).map((k) => {
+  return html`<article class="card kl-room" data-key="kr-${x.room.id}"><button class="kl-go" data-act="go" data-to="/raum/${encodeURIComponent(x.room.id)}"><i class="bub">${icon(x.room.icon)}</i><span><strong>${x.room.name}</strong></span>${icon("mdi:chevron-right")}</button>
+    ${heaters(ctx, x).map((h) => html`<button class="heat ${h.active && "act"}" data-key="h-${h.id}" data-act="more" data-id="${h.id}">${icon("mdi:thermostat")}<span><small>${h.name}</small><strong>${h.lost ? html`<span class="lv l-warn">${h.mode}</span>` : h.mode}</strong>${h.act ? html`<small>${h.act}</small>` : ""}</span>${h.target ? html`<span class="soll"><small>Eingestellt</small><b>${h.target}</b></span>` : ""}</button>`)}
+    ${x.temp || x.hum ? html`<div class="kl-pair">${Object.keys(KINDS).filter((k) => x[k]).map((k) => {
       const src = x[k];
       const lim = limitsOf(ctx, x.room, k);
       return html`<div class="kl-m k-${k}" data-key="m-${k}"><button class="kl-v" data-act="more" data-id="${src.id}"><small>${KINDS[k].title}</small><b>${src.value === null ? "–" : fmt(k, src.value)}</b>${src.value === null ? html`<span class="lv l-warn">Nicht erreichbar</span>` : badge(rate(k, src.value, lim))}</button>
         ${d ? lineChart(ctx, d, { key: `${x.room.id}-${k}`, kind: k, name: `${KINDS[k].title} ${x.room.name}`, pts: seriesOf(d, src), zone: lim && [lim[1], lim[2]], tip: (p) => (d.range !== "day" && fmt(k, p.lo) !== fmt(k, p.hi) ? html`<span>${fmt(k, p.lo)} bis ${fmt(k, p.hi)}</span>` : "") }) : waiting(ctx)}</div>`;
-    })}</div></article>`;
+    })}</div>` : ""}</article>`;
 }
 
 function table(ctx, d, list) {
   return Object.keys(KINDS).map((k) => {
     const rows = list.filter((x) => x[k]);
-    return rows.length ? html`<section class="card" data-key="kt-${k}"><header><h2>${KINDS[k].title} in ${KINDS[k].unit}</h2><small>${RANGES[d.range]}</small></header><div class="tbl full"><table><thead><tr><th>Raum</th><th>Jetzt</th><th>Tief</th><th>Mittel</th><th>Hoch</th><th>Einordnung</th></tr></thead><tbody>${rows.map((x) => {
+    const heat = k === "temp" && rows.some((x) => x.s.climates.length);
+    return rows.length ? html`<section class="card" data-key="kt-${k}"><header><h2>${KINDS[k].title} in ${KINDS[k].unit}</h2><small>${RANGES[d.range]}</small></header><div class="tbl full"><table><thead><tr><th>Raum</th><th>Jetzt</th><th>Tief</th><th>Mittel</th><th>Hoch</th><th>Einordnung</th>${heat ? html`<th>Heizung</th>` : ""}</tr></thead><tbody>${rows.map((x) => {
       const p = seriesOf(d, x[k]).filter(Boolean);
       const n = (v) => (Number.isFinite(v) ? fmtNum(v, KINDS[k].digits) : "–");
-      return html`<tr><td>${x.room.name}</td><td>${n(x[k].value ?? NaN)}</td><td>${n(Math.min(...p.map((q) => q.lo)))}</td><td>${n(p.reduce((a, q) => a + q.v, 0) / p.length)}</td><td>${n(Math.max(...p.map((q) => q.hi)))}</td><td>${x[k].value === null ? "Nicht erreichbar" : rate(k, x[k].value, limitsOf(ctx, x.room, k))?.text || "–"}</td></tr>`;
+      return html`<tr><td>${x.room.name}</td><td>${n(x[k].value ?? NaN)}</td><td>${n(Math.min(...p.map((q) => q.lo)))}</td><td>${n(p.reduce((a, q) => a + q.v, 0) / p.length)}</td><td>${n(Math.max(...p.map((q) => q.hi)))}</td><td>${x[k].value === null ? "Nicht erreichbar" : rate(k, x[k].value, limitsOf(ctx, x.room, k))?.text || "–"}</td>${heat ? html`<td>${heaters(ctx, x).map(heatText).join(" / ") || "–"}</td>` : ""}</tr>`;
     })}</tbody></table></div></section>` : "";
   });
 }
@@ -355,7 +387,7 @@ export function climateSettings(ctx) {
     <section class="inbox"><header><h3>Räume</h3></header>${list.length ? html`<ul class="devs">${list.map(({ room, temp, hum }) => {
       const m = modeOf(ctx, room);
       const now = [temp?.value != null && fmt("temp", temp.value), hum?.value != null && fmt("hum", hum.value)].filter(Boolean).join(", ");
-      return html`<li class="dev" data-key="clr-${room.id}"><div class="dev-main"><div class="dev-id">${icon(room.icon)}<span><strong>${room.name}</strong><small>${now || "Nicht erreichbar"}</small></span></div><select data-change="cl-mode" data-id="${room.id}" aria-label="Einordnung für ${room.name}">${Object.entries(MODES).map(([v, l]) => html`<option value="${v}" ${v === m && html`selected`}>${l}</option>`)}</select>
+      return html`<li class="dev" data-key="clr-${room.id}"><div class="dev-main"><div class="dev-id">${icon(room.icon)}<span><strong>${room.name}</strong><small>${now || (temp || hum ? "Nicht erreichbar" : "Nur Heizung, kein Messwert")}</small></span></div><select data-change="cl-mode" data-id="${room.id}" aria-label="Einordnung für ${room.name}">${Object.entries(MODES).map(([v, l]) => html`<option value="${v}" ${v === m && html`selected`}>${l}</option>`)}</select>
         ${m === "own" ? Object.keys(KINDS).filter((k) => (k === "temp" ? temp : hum)).map((k) => html`<div class="own" data-key="o-${k}"><small>${KINDS[k].title}</small>${limits(room.id, k, limitsOf(ctx, room, k), `${KINDS[k].title} ${room.name}`)}</div>`) : ""}</div></li>`;
     })}</ul><p class="hint gap">Räume ohne Einordnung zählen nicht in die Übersicht. Außenbereich und Technikräume sind so voreingestellt. Misst ein Raum mehrfach, gilt der Sensor, der dem Bereich in Home Assistant zugeordnet ist, sonst der mittlere Wert.</p>` : html`<p class="hint">In den ausgewählten Räumen misst noch kein Gerät Temperatur oder Luftfeuchtigkeit.</p>`}${inWizard || list.length ? "" : html`<button class="btn gap" data-act="go" data-to="/einstellungen/geraete">Geräte auswählen</button>`}</section>`;
 }

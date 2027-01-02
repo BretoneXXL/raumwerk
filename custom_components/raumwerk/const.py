@@ -1,7 +1,7 @@
 """Konstanten für Raumwerk."""
 
 DOMAIN = "raumwerk"
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 STATIC_URL = "/raumwerk_static"
 STORAGE_KEY = "raumwerk.config"
 STORAGE_VERSION = 1

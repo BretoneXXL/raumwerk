@@ -593,6 +593,7 @@ class RaumwerkPanel extends HTMLElement {
       case "cl-show": await this._save({ climate: { show: !climateOn(this._cfg) } }); break;
       case "cl-reset": await this._save({ climate: { temp: null, hum: null } }); break;
       case "cl-range": ui.climate.range = id; ui.climate.hover = null; break;
+      case "cl-floor": local.set("climate-floor", id); ui.climate.hover = null; break;
       case "cl-table": ui.climate.table = !ui.climate.table; ui.climate.hover = null; break;
       case "presence": await this._save({ head: { presence: id === "helper" ? "helper" : null } }); break;
       case "person": {

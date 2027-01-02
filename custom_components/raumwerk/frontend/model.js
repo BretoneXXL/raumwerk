@@ -150,7 +150,7 @@ export function roomStatus(hass, room) {
   const lights = ids.filter((id) => domainOf(id) === "light" && !dead(st(id)));
   const binary = (set) => ids.filter((id) => domainOf(id) === "binary_sensor" && st(id)?.state === "on" && set.has(st(id).attributes.device_class));
   return {
-    ids, lights,
+    ids, lights, climates,
     lit: lights.filter((id) => st(id).state === "on"),
     open: binary(OPENING),
     alarm: binary(new Set(["smoke", "gas", "carbon_monoxide", "moisture"])),
