@@ -133,10 +133,20 @@ export function shownEntities(it, ent) {
 export function roomStatus(hass, room) {
   const ids = [...new Set(room.items.flatMap((i) => i.shown))];
   const st = (id) => hass.states[id];
-  const temps = ids.filter((id) => domainOf(id) === "sensor" && st(id)?.attributes.device_class === "temperature").map((id) => num(st(id).state)).filter((v) => v !== null).sort((a, b) => a - b);
-  const hums = ids.filter((id) => domainOf(id) === "sensor" && st(id)?.attributes.device_class === "humidity").map((id) => num(st(id).state)).filter((v) => v !== null).sort((a, b) => a - b);
-  const climate = ids.find((id) => domainOf(id) === "climate" && num(st(id)?.attributes.current_temperature) !== null);
-  const mid = (l) => (l.length ? l[Math.floor(l.length / 2)] : null);
+  const climates = ids.filter((id) => domainOf(id) === "climate");
+  /** Woher der Wert des Raums kommt: zugeordneter Sensor, sonst der mittlere, sonst das Thermostat. */
+  const source = (fixed, cls, attr) => {
+    const sensors = ids.filter((id) => domainOf(id) === "sensor" && st(id)?.attributes.device_class === cls);
+    const read = (id) => ({ id, value: num(st(id)?.state) });
+    const live = sensors.map(read).filter((x) => x.value !== null).sort((a, b) => a.value - b.value);
+    const own = st(fixed) ? read(fixed) : null;
+    if (own && own.value !== null) return own;
+    if (live.length) return live[Math.floor(live.length / 2)];
+    const c = climates.map((id) => ({ id, attr, value: num(st(id)?.attributes[attr] ?? null) })).find((x) => x.value !== null);
+    return c || own || (sensors[0] ? { id: sensors[0], value: null } : null);
+  };
+  const tempSrc = source(room.tempId, "temperature", "current_temperature");
+  const humSrc = source(room.humId, "humidity", "current_humidity");
   const lights = ids.filter((id) => domainOf(id) === "light" && !dead(st(id)));
   const binary = (set) => ids.filter((id) => domainOf(id) === "binary_sensor" && st(id)?.state === "on" && set.has(st(id).attributes.device_class));
   return {
@@ -147,7 +157,6 @@ export function roomStatus(hass, room) {
     motion: binary(new Set(["motion", "occupancy", "presence"])).length > 0,
     media: ids.filter((id) => domainOf(id) === "media_player" && st(id)?.state === "playing").length > 0,
     heating: ids.some((id) => st(id)?.attributes.hvac_action === "heating"),
-    temp: num(st(room.tempId)?.state) ?? mid(temps) ?? (climate ? num(st(climate).attributes.current_temperature) : null),
-    hum: num(st(room.humId)?.state) ?? mid(hums),
+    tempSrc, humSrc, temp: tempSrc?.value ?? null, hum: humSrc?.value ?? null,
   };
 }

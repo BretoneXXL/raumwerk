@@ -1,7 +1,7 @@
 """Konstanten für Raumwerk."""
 
 DOMAIN = "raumwerk"
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 STATIC_URL = "/raumwerk_static"
 STORAGE_KEY = "raumwerk.config"
 STORAGE_VERSION = 1
@@ -23,5 +23,7 @@ OPT_ADMIN_ONLY = "admin_only"
 #            batteries -> {entity_id: bool}, nur Abweichungen vom Vorschlag;
 #            people -> [{"id": entity_id, "name": str}] für presence = "helper"
 #   security show -> bool; mode -> "still" | "live"; cameras -> [entity_id], fehlt = aus den Räumen
+#   climate  show -> bool; temp, hum -> [zu niedrig, niedrig, hoch, zu hoch], fehlt = Standard;
+#            "room:<area_id>" -> {"mode": "general" | "own" | "none" | "hide", "temp": [...], "hum": [...]}
 #   meta     z. B. {"setup_done": true}
-SECTIONS = ("rooms", "devices", "place", "vac", "zones", "energy", "head", "security", "meta")
+SECTIONS = ("rooms", "devices", "place", "vac", "zones", "energy", "head", "security", "climate", "meta")

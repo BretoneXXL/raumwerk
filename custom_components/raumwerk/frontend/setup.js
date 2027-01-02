@@ -5,8 +5,9 @@ import { energySettings, energyPossible } from "./energy.js";
 import { statusSettings } from "./status.js";
 import { weatherSettings } from "./weather.js";
 import { securitySettings, securityPossible } from "./security.js";
+import { climateSettings, climatePossible, climateOn } from "./climate.js";
 import { presenceSettings } from "./presence.js";
-import { vacuumSettings } from "./vacuum.js";
+import { vacuumSettings, vacuumOn } from "./vacuum.js";
 import { iconFor } from "./tiles.js";
 
 /** Entscheidung zu einem Gerät: Entwurf vor Gespeichertem vor Vorschlag. */
@@ -103,10 +104,25 @@ const bulk = (id) => html`<div class="bulk"><button class="link" data-act="dev-a
 
 // ---------------------------------------------------------------- Assistent
 
+/** Alle Reiter neben „Haus“. `can`: Es gibt etwas dafür. `on`: nicht ausgeschaltet. */
+const pages = (ctx) => [
+  { id: "vacuum", act: "vac-show", icon: "mdi:robot-vacuum", label: "Saugroboter", sub: "Karte, Räume und Automationen", can: ctx.model.vacuums.length > 0, on: vacuumOn(ctx.cfg) },
+  { id: "energy", act: "en-show", icon: "mdi:flash", label: "Energie", sub: "Verbrauch, Solar und Speicher mit Verlauf", can: energyPossible(ctx), on: ctx.cfg.energy.show !== false },
+  { id: "security", act: "sec-show", icon: "mdi:shield-home", label: "Sicherheit", sub: "Kameras, Fenster und Türen, Rollos, Bewegung", can: securityPossible(ctx), on: ctx.cfg.security.show !== false },
+  { id: "climate", act: "cl-show", icon: "mdi:thermometer", label: "Klima", sub: "Temperatur und Luftfeuchtigkeit mit Verlauf", can: climatePossible(ctx), on: climateOn(ctx.cfg) },
+];
+
+function pagePicker(ctx) {
+  const list = pages(ctx);
+  const none = list.filter((p) => !p.can);
+  return html`<ul class="devs"><li class="dev"><div class="dev-main"><div class="dev-id">${icon("mdi:home-variant")}<span><strong>Haus</strong><small>Etagen und Räume, immer dabei</small></span></div></div></li>${list.filter((p) => p.can).map((p) => html`<li class="dev" data-key="pg-${p.id}"><div class="dev-main"><div class="dev-id">${icon(p.icon)}<span><strong>${p.label}</strong><small>${p.sub}</small></span></div><button class="sw" role="switch" aria-checked="${p.on ? "true" : "false"}" aria-label="Reiter ${p.label} anzeigen" data-act="${p.act}"><i></i></button></div></li>`)}</ul>
+    ${none.length ? html`<p class="hint gap">Ohne passende Geräte und deshalb nicht wählbar: ${none.map((p) => p.label).join(", ")}.</p>` : ""}`;
+}
+
 export function wizardSteps(ctx) {
   const { model } = ctx;
   const rooms = model.floors.flatMap((f) => f.all).filter((r) => roomChoice(ctx, r) && r.items.length);
-  return [{ id: "rooms" }, ...(rooms.length || model.rooms.size ? [{ id: "zones" }] : []), ...(model.homeless.length ? [{ id: "homeless" }] : []), ...rooms.map((r) => ({ id: `r:${r.id}`, room: r })), ...(model.vacuums.length ? [{ id: "vacuum" }] : []), ...(energyPossible(ctx) ? [{ id: "energy" }] : []), ...(securityPossible(ctx) ? [{ id: "security" }] : []), { id: "head" }, { id: "done" }];
+  return [{ id: "rooms" }, ...(rooms.length || model.rooms.size ? [{ id: "zones" }] : []), ...(model.homeless.length ? [{ id: "homeless" }] : []), ...rooms.map((r) => ({ id: `r:${r.id}`, room: r })), { id: "tabs" }, ...pages(ctx).filter((p) => p.can && p.on).map((p) => ({ id: p.id })), { id: "head" }, { id: "done" }];
 }
 
 export function wizardView(ctx) {
@@ -124,6 +140,12 @@ export function wizardView(ctx) {
   } else if (s.id === "zones") {
     head = ["Was liegt innen, was außen?", "Das Dashboard zeigt Innen- und Außenbereich getrennt. Der Vorschlag richtet sich nach den Namen."];
     body = zonePicker(ctx, true);
+  } else if (s.id === "tabs") {
+    head = ["Welche Reiter möchtest du sehen?", "Für jeden eingeschalteten Reiter folgen gleich die passenden Einstellungen. Ein- und ausblenden kannst du sie auch später."];
+    body = pagePicker(ctx);
+  } else if (s.id === "climate") {
+    head = ["Klima", "Temperatur und Luftfeuchtigkeit aller Räume mit Verlauf. Die Schwellenwerte bestimmen, was als angenehm gilt."];
+    body = climateSettings(ctx);
   } else if (s.id === "vacuum") {
     head = ["Saugroboter", "Ein eigener Reiter mit Karte, Räumen und Automationen. Du kannst ihn auch ausschalten."];
     body = vacuumSettings(ctx);
@@ -161,7 +183,7 @@ export function wizardChanges(ctx, s) {
   const { model } = ctx;
   if (s.id === "rooms") return { rooms: Object.fromEntries([...model.rooms.values()].map((r) => [r.id, roomChoice(ctx, r)])) };
   if (s.id === "zones") return { zones: zoneChanges(ctx) };
-  if (["vacuum", "energy", "security", "head"].includes(s.id)) return {};
+  if (["tabs", "vacuum", "energy", "security", "climate", "head"].includes(s.id)) return {};
   if (s.id === "homeless") {
     const out = { devices: {}, place: {} };
     for (const it of model.homeless) {
@@ -181,10 +203,10 @@ export function wizardChanges(ctx, s) {
 export function settingsView(ctx, tab) {
   const { model } = ctx;
   const tabs = ctx.admin
-    ? [["neu", "Neu entdeckt", model.newCount], ["raeume", "Räume"], ["geraete", "Geräte"], ["sauger", "Saugroboter"], ["energie", "Energie"], ["sicherheit", "Sicherheit"], ["status", "Status und Wetter"], ["anzeige", "Anzeige"]]
+    ? [["neu", "Neu entdeckt", model.newCount], ["raeume", "Räume"], ["geraete", "Geräte"], ["sauger", "Saugroboter"], ["energie", "Energie"], ["sicherheit", "Sicherheit"], ["klima", "Klima"], ["status", "Status und Wetter"], ["anzeige", "Anzeige"]]
     : [["anzeige", "Anzeige"]];
   const cur = tabs.some(([t]) => t === tab) ? tab : tabs[0][0];
-  const body = { neu: inbox, raeume: roomSettings, geraete: deviceSettings, sauger: vacuumSettings, energie: energySettings, sicherheit: securitySettings, status: headSettings, anzeige: display }[cur](ctx);
+  const body = { neu: inbox, raeume: roomSettings, geraete: deviceSettings, sauger: vacuumSettings, energie: energySettings, sicherheit: securitySettings, klima: climateSettings, status: headSettings, anzeige: display }[cur](ctx);
   return html`<header class="head"><div><h1>Einstellungen</h1></div></header>
     <div class="tabs" role="tablist">${tabs.map(([t, l, n]) => html`<button role="tab" aria-selected="${t === cur ? "true" : "false"}" data-act="go" data-to="/einstellungen/${t}">${l}${n ? html`<em>${n}</em>` : ""}</button>`)}</div>
     <div class="set" data-key="set-${cur}">${body}</div>`;

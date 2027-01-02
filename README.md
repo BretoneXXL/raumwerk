@@ -27,7 +27,7 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 
 **Haus.** Etagen sind nach Innen- und Außenbereich getrennt, offen ist immer nur eine. Jeder Raum ist ein kleines Fenster, das leuchtet, wenn dort Licht brennt. Welche Etage wohin gehört, legst du in der Einrichtung oder unter Einstellungen → Räume fest; der Vorschlag richtet sich nach den Namen. Räume ohne Etage ordnest du einzeln zu.
 
-**Reiter.** Saugroboter, Energie und Sicherheit erscheinen nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor, eine Kamera, ein Melder oder ein Rollo. Alle drei lassen sich in den Einstellungen auch ausschalten.
+**Reiter.** Bei der Einrichtung wählst du, welche Reiter neben „Haus“ erscheinen. Saugroboter, Energie, Sicherheit und Klima gibt es nur, wenn etwas dafür eingerichtet ist: ein ausgewählter Saugroboter, das Energie-Dashboard von Home Assistant oder mindestens ein Leistungssensor, eine Kamera, ein Melder oder ein Rollo, ein Raum mit Temperatur oder Luftfeuchtigkeit. Alle vier lassen sich in den Einstellungen auch ausschalten.
 
 **Statuszeile.** Zwischen Reitern und Inhalt steht auf jeder Seite das Wichtigste aus dem ganzen Haus. Auffälliges ist farbig, ein Tipp zeigt die Einzelheiten.
 
@@ -54,6 +54,13 @@ Voraussetzung: In Home Assistant sind Räume (Bereiche) angelegt, am besten mit 
 - **Kameras:** vorausgewählt sind die Kameras aus den ausgewählten Räumen, wählbar sind alle.
 - **Melder und Rollos** kommen aus den ausgewählten Räumen und Geräten. Eine Gruppe erscheint nur, wenn es passende Geräte dafür gibt. Zu den Rollos zählen auch Jalousien, Vorhänge und Markisen; offene Rollos gelten nicht als Auffälligkeit.
 - Livevideo nutzt WebRTC, sonst HLS (wenn der Browser es kann), sonst MJPEG für höchstens drei Kameras zugleich. Geht nichts davon, zeigt die Kachel Standbilder und sagt es. Verbunden sind nur Kameras, die gerade zu sehen sind.
+
+**Klima.** Temperatur und Luftfeuchtigkeit im ganzen Haus und je Raum, mit aktuellem Wert, Einordnung und Verlauf (24 Stunden, 7 und 30 Tage, auch als Tabelle).
+
+- **Schwellenwerte** unter Einstellungen → Klima: je vier Grenzen für Temperatur und Luftfeuchtigkeit. Voreingestellt gilt 19 bis 24 °C als angenehm und 40 bis 60 % als gut. Räume können eigene Werte bekommen, ohne Einordnung bleiben oder ausgeblendet werden.
+- Die Übersicht zeigt den mittleren Raum sowie den niedrigsten und höchsten. Räume ohne Einordnung zählen dort nicht mit; Außenbereich und Technikräume sind so voreingestellt.
+- Misst ein Raum mehrfach, gilt der Sensor, der dem Bereich in Home Assistant zugeordnet ist, sonst der mittlere Wert. Fehlt ein Sensor, zählt das Thermostat.
+- Der Verlauf kommt aus der Langzeitstatistik von Home Assistant. Thermostate und Sensoren ohne Statistik haben nur die aufgezeichneten Zustände, dort reicht er höchstens 7 Tage zurück.
 
 **Neue Geräte.** Was in Home Assistant hinzukommt, bleibt unsichtbar und erscheint unter Einstellungen → Neu entdeckt, mit Zähler am Zahnrad oben rechts. Geräte in abgewählten Räumen melden sich nicht.
 

@@ -4,6 +4,7 @@ import { html, icon, domainOf, num, dead, plural, fmtNum, stateText } from "./ut
 import { OPENING, roomStatus } from "./model.js";
 import { iconFor } from "./tiles.js";
 import { people } from "./presence.js";
+import { climateMid } from "./climate.js";
 import { live, fmtW, energyReady } from "./energy.js";
 
 const DANGER = { smoke: "Rauch", gas: "Gas", carbon_monoxide: "Kohlenmonoxid", moisture: "Wasser" };
@@ -133,10 +134,12 @@ const AREAS = {
     list: (ctx) => roomsOf(ctx).filter((r) => r.zone === "in").map((r) => ({ r, s: roomStatus(ctx.hass, r) })).filter((x) => x.s.temp !== null),
     get(ctx, list) {
       // Mittlerer Raum statt Durchschnitt: Ein heißer Vorlauf im Technikraum verfälscht sonst das Bild.
+      // Dieselbe Zahl wie im Reiter Klima; sind dort alle Räume ausgeblendet, zählen die vorhandenen.
       const temps = list.map((x) => x.s.temp).sort((a, b) => a - b);
+      const t = climateMid(ctx, "temp") ?? temps[Math.floor((temps.length - 1) / 2)];
       const heat = list.filter((x) => x.s.heating).length;
       return {
-        value: `${fmtNum(temps[Math.floor((temps.length - 1) / 2)], 1)}° innen`, detail: heat ? `${plural(heat, "Raum heizt", "Räume heizen")}` : "",
+        value: `${fmtNum(t, 1)}° innen`, detail: heat ? `${plural(heat, "Raum heizt", "Räume heizen")}` : "",
         rows: list.map(({ r, s }) => ({ to: `/raum/${encodeURIComponent(r.id)}`, icon: r.icon, name: r.name, sub: s.heating ? "heizt" : "", value: `${fmtNum(s.temp, 1)} °C` })),
       };
     },

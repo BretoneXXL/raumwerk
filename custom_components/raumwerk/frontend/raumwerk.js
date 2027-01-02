@@ -7,11 +7,12 @@ import { vacuumView, vacuumDialog, vacuumOn, loadVacuum, chosenAutos, savedHelpe
 import { energyView, energyReady, readPrefs, loadStats, live, consumers, fmtW } from "./energy.js";
 import { statusLine, statusDialog, statusKeys, batteryDialog, batteryPick, batteryChanges } from "./status.js";
 import { securityView, securityReady, securityLine, cameras } from "./security.js";
+import { climateView, climateReady, climateLine, climateOn, climateSig, climateSources, loadClimate, limitChange, roomModeChange } from "./climate.js";
 import { helperPeople } from "./presence.js";
 import { weatherButton, weatherDialog, weatherId, forecastTypes } from "./weather.js";
 import { CSS } from "./styles.js";
 
-const SECTIONS = ["rooms", "devices", "place", "vac", "zones", "energy", "head", "security", "meta"];
+const SECTIONS = ["rooms", "devices", "place", "vac", "zones", "energy", "head", "security", "climate", "meta"];
 /** Die Etage, mit der man anfängt: innen vor außen, dann möglichst ebenerdig. */
 const ground = (floors) => [...floors].sort((a, b) => (a.zone === "out") - (b.zone === "out") || Math.abs(a.level ?? 99) - Math.abs(b.level ?? 99))[0];
 const emptyDraft = () => ({ rooms: {}, devices: {}, place: {}, zones: {} });
@@ -26,7 +27,7 @@ class RaumwerkPanel extends HTMLElement {
     this._error = "";
     this._path = "";
     this._tick = Math.floor(Date.now() / 5000);
-    this.ui = { step: "rooms", wizard: false, draft: emptyDraft(), open: null, search: "", armed: null, temps: {}, vac: {}, picked: [], map: { z: 1, x: 0, y: 0 }, energy: { prefs: null, range: "day", data: null, hover: null, table: false, loading: false, error: "" }, wx: { id: null }, dialog: null, toast: "", busy: false };
+    this.ui = { step: "rooms", wizard: false, draft: emptyDraft(), open: null, search: "", armed: null, temps: {}, vac: {}, picked: [], map: { z: 1, x: 0, y: 0 }, energy: { prefs: null, range: "day", data: null, hover: null, table: false, loading: false, error: "" }, climate: { range: "day", data: null, hover: null, table: false, loading: false, error: "" }, wx: { id: null }, dialog: null, toast: "", busy: false };
     this._bind();
   }
 
@@ -46,6 +47,7 @@ class RaumwerkPanel extends HTMLElement {
     this._path = r?.path || "";
     if (/^\/(energie|einstellungen\/energie)/.test(this._path) && this._hass) this._loadPrefs();
     this.ui.energy.hover = null;
+    this.ui.climate.hover = null;
     this.ui.open = null;
     this.ui.search = "";
     this.ui.draft = this._setup() ? this.ui.draft : emptyDraft();
@@ -114,6 +116,25 @@ class RaumwerkPanel extends HTMLElement {
       if (range === e.range) { e.data = null; e.error = x?.message || "keine Antwort"; }
     } finally {
       if (range === e.range) e.loading = false;
+      this._later();
+    }
+  }
+
+  /** Klimaverlauf laden, wenn die Seite offen ist: bei anderem Zeitraum, anderen Sensoren und sonst alle fünf Minuten. */
+  async _needClimate(ctx) {
+    const c = this.ui.climate;
+    const sig = climateSig(ctx);
+    if (sig === this._clSig && Date.now() - this._clAt < 300000) return;
+    this._clSig = sig;
+    this._clAt = Date.now();
+    c.loading = true;
+    try {
+      const data = await loadClimate(this._hass, climateSources(ctx), c.range);
+      if (sig === this._clSig) { c.data = data; c.error = ""; }
+    } catch (x) {
+      if (sig === this._clSig) { c.error = x?.message || "keine Antwort"; if (c.data?.range !== c.range) c.data = null; }
+    } finally {
+      if (sig === this._clSig) c.loading = false;
       this._later();
     }
   }
@@ -207,6 +228,7 @@ class RaumwerkPanel extends HTMLElement {
     if (page === "sauger") { cur = "sauger"; main = vacuumView(ctx, arg); if (vacuumOn(ctx.cfg)) this._needVacuum(ctx, arg); }
     else if (page === "energie") { cur = "energie"; main = energyView(ctx); }
     else if (page === "sicherheit") { cur = "sicherheit"; main = securityView(ctx); }
+    else if (page === "klima") { cur = "klima"; if (climateReady(ctx)) this._needClimate(ctx); main = climateView(ctx); }
     else if (page === "einstellungen") { cur = "einstellungen"; main = settingsView(ctx, arg); }
     else main = html`<div class="haus ${!floors.length && "solo"}">${floors.length ? this._zones(ctx, floors, floor, room) : ""}<div class="haus-main" data-key="${room?.on ? `r-${room.id}` : `f-${floor?.id}`}">${room?.on ? this._room(ctx, room, floor) : this._floor(ctx, floor)}</div></div>`;
     const menu = this._narrow || hass.dockedSidebar === "always_hidden";
@@ -225,7 +247,7 @@ class RaumwerkPanel extends HTMLElement {
     }
     return html`<div class="app p-${cur} ${room?.on && "in-room"}" data-key="app">
       <header class="top">${menu ? html`<button class="ib" data-act="menu" aria-label="Home-Assistant-Menü">${icon("mdi:menu")}</button>` : ""}
-        <nav>${nav("haus", floor ? `/etage/${encodeURIComponent(floor.id)}` : "/", "mdi:home-variant", "Haus", lit ? `${plural(lit, "Licht", "Lichter")} an` : "Alles dunkel")}${vac ? nav("sauger", "/sauger", "mdi:robot-vacuum", "Saugroboter", vac.state === "unavailable" ? "Nicht erreichbar" : stateText(hass, vac), vac.state === "cleaning") : ""}${energy}${securityReady(ctx) ? nav("sicherheit", "/sicherheit", "mdi:shield-home", "Sicherheit", securityLine(ctx)) : ""}</nav>
+        <nav>${nav("haus", floor ? `/etage/${encodeURIComponent(floor.id)}` : "/", "mdi:home-variant", "Haus", lit ? `${plural(lit, "Licht", "Lichter")} an` : "Alles dunkel")}${vac ? nav("sauger", "/sauger", "mdi:robot-vacuum", "Saugroboter", vac.state === "unavailable" ? "Nicht erreichbar" : stateText(hass, vac), vac.state === "cleaning") : ""}${energy}${securityReady(ctx) ? nav("sicherheit", "/sicherheit", "mdi:shield-home", "Sicherheit", securityLine(ctx)) : ""}${climateReady(ctx) ? nav("klima", "/klima", "mdi:thermometer", "Klima", climateLine(ctx)) : ""}</nav>
         <div class="side">${weatherButton(ctx)}<div class="clock"><time>${date({ hour: "2-digit", minute: "2-digit" })}</time><span class="date lg"><b>${date({ weekday: "long" })}</b><small>${date({ day: "numeric", month: "long" })}</small></span><span class="date sm"><b>${date({ weekday: "short" })}</b><small>${date({ day: "numeric", month: "short" })}</small></span></div><button class="ib gear ${cur === "einstellungen" && "on"}" ${cur === "einstellungen" && html`aria-current="page"`} data-act="go" data-to="/einstellungen" title="Einstellungen" aria-label="Einstellungen${news ? `, ${news} neu` : ""}">${icon("mdi:cog")}${news ? html`<em aria-hidden="true">${news}</em>` : ""}</button></div></header>
       ${statusLine(ctx)}
       <main>${main}</main></div>`;
@@ -287,7 +309,11 @@ class RaumwerkPanel extends HTMLElement {
     });
     root.addEventListener("change", (e) => {
       const el = e.target;
-      if (el.dataset.change) this._change(el.dataset.change, el.dataset.id, el.value);
+      if (el.dataset.change) {
+        const p = this._change(el.dataset.change, el.dataset.id, el.value);
+        // Abgelehnte Zahl: wieder den gespeicherten Wert zeigen.
+        if (el.type === "number") p.then(() => setTimeout(() => { el.value = el.getAttribute("value"); }, 50));
+      }
       if (el.dataset.slide) this._slide(el.dataset.slide, el.dataset.id, Number(el.value));
     });
     root.addEventListener("input", (e) => {
@@ -310,6 +336,33 @@ class RaumwerkPanel extends HTMLElement {
     root.addEventListener("pointerover", hover);
     root.addEventListener("focusin", hover);
     this.addEventListener("pointerleave", () => { if (this.ui.energy.hover !== null) { this.ui.energy.hover = null; this._later(); } });
+
+    // Klimaverlauf: Die Stelle unter dem Zeiger bestimmt den Wert, Pfeiltasten gehen schrittweise.
+    const point = (k, i) => {
+      const h = this.ui.climate.hover;
+      if ((h?.k ?? null) === k && (h?.i ?? null) === i) return;
+      this.ui.climate.hover = k === null ? null : { k, i };
+      this._later();
+    };
+    const track = (e) => {
+      const el = e.target.closest?.("[data-line]");
+      if (!el) return point(null, null);
+      const r = el.getBoundingClientRect();
+      const n = Number(el.dataset.n);
+      point(el.dataset.line, Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * n))));
+    };
+    for (const t of ["pointerover", "pointermove", "pointerdown"]) root.addEventListener(t, track);
+    this.addEventListener("pointerleave", () => point(null, null));
+    root.addEventListener("focusout", (e) => { if (e.target.dataset?.line) point(null, null); });
+    root.addEventListener("keydown", (e) => {
+      const el = e.target;
+      if (!el.dataset?.line || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      const n = Number(el.dataset.n);
+      const h = this.ui.climate.hover;
+      const i = h?.k === el.dataset.line ? h.i + (e.key === "ArrowLeft" ? -1 : 1) : n - 1;
+      point(el.dataset.line, Math.min(n - 1, Math.max(0, i)));
+    });
 
     // Regler festhalten, Karte ziehen und mit zwei Fingern zoomen.
     const ptr = new Map();
@@ -412,6 +465,11 @@ class RaumwerkPanel extends HTMLElement {
     if (what === "select") this._call("select", "select_option", { entity_id: id, option: value });
     if (what === "en-role") await this._save({ energy: { [id]: value || null } });
     if (what === "person-name") await this._save({ head: { people: helperPeople(this._cfg).map((p) => (p.id === id ? { id, name: value.trim() } : p)) } });
+    if (what === "cl-limit") {
+      const r = limitChange(ctx, id, value);
+      if (r.error) this._toast(r.error); else await this._save(r.changes);
+    }
+    if (what === "cl-mode") await this._save(roomModeChange(ctx, id, value));
     if (what === "weather") await this._save({ head: { weather: value || null } });
     if (what === "place" || (what === "new-place" && value)) {
       const area = value && value !== "_page" ? value : null;
@@ -531,6 +589,11 @@ class RaumwerkPanel extends HTMLElement {
       case "sec-show": await this._save({ security: { show: this._cfg.security.show === false } }); break;
       case "sec-mode": await this._save({ security: { mode: id } }); break;
       case "sec-cam": await this._save({ security: { cameras: flip(cameras(ctx), id) } }); break;
+      // Klima
+      case "cl-show": await this._save({ climate: { show: !climateOn(this._cfg) } }); break;
+      case "cl-reset": await this._save({ climate: { temp: null, hum: null } }); break;
+      case "cl-range": ui.climate.range = id; ui.climate.hover = null; break;
+      case "cl-table": ui.climate.table = !ui.climate.table; ui.climate.hover = null; break;
       case "presence": await this._save({ head: { presence: id === "helper" ? "helper" : null } }); break;
       case "person": {
         const list = helperPeople(this._cfg);

@@ -61,6 +61,23 @@ dev("tv_box", "Apple TV", null, "Apple", [["media_player.appletv", "idle", { sup
 dev("wetter", "Wetterdienst", null, "Met", [["sensor.wetter_uv", "1", {}]], { entry_type: "service" });
 S.states["input_boolean.urlaub"] = { entity_id: "input_boolean.urlaub", state: "off", attributes: { friendly_name: "Urlaubsmodus" } };
 
+// Klima: Bad zu feucht, Garten draußen, Hobbyraum ohne Statistik und gerade nicht erreichbar.
+const klima = (id, name, area, t, h) => dev(`k_${id}`, name, area, "Aqara", [[`sensor.${id}_t`, t, { device_class: "temperature", unit_of_measurement: "°C", friendly_name: `${name} Temperatur` }], [`sensor.${id}_h`, h, { device_class: "humidity", unit_of_measurement: "%", friendly_name: `${name} Feuchte` }]]);
+klima("bad_klima", "Gästebad Klimasensor", "bad", "23.6", "74"); klima("garten_klima", "Gartensensor", "garten", "3.2", "86"); klima("hobby_klima", "Hobbyraum Sensor", "hobby", "unavailable", "unavailable"); klima("kind_klima", "Kinderzimmer Sensor", "kind", "20.4", "47");
+const NO_STATS = new Set(["sensor.hobby_klima_t", "sensor.hobby_klima_h", "sensor.kind_klima_t"]);
+/** Erfundener Tagesgang um den aktuellen Wert; außen und im Bad schwankt es stärker. */
+const wobble = (id, now, t) => { const seed = [...id].reduce((a, c) => a + c.charCodeAt(0), 0); const day = (t / 864e5) * 2 * Math.PI; const k = /garten/.test(id) ? 4 : /feuchte|_h$/.test(id) ? 6 : 0.9; const at = (x) => Math.sin(x + seed) + 0.4 * Math.sin(3.3 * x + seed); return now + k * (at(day) - at((Date.now() / 864e5) * 2 * Math.PI)); };
+function climateStats(m) {
+  const step = { "5minute": 3e5, hour: 36e5, day: 864e5 }[m.period]; const out = {};
+  for (const id of m.statistic_ids) { const now = Number(S.states[id]?.state); if (NO_STATS.has(id) || !Number.isFinite(now)) continue; out[id] = []; for (let t = +new Date(m.start_time); t < Date.now() - step; t += step) { if (id === "sensor.garten_klima_t" && Date.now() - t < 9 * 36e5 && Date.now() - t > 6 * 36e5) continue; const v = wobble(id, now, t); const s = m.period === "day" ? 1.4 : 0.1; out[id].push({ start: t, end: t + step, mean: v, min: v - s, max: v + s }); } }
+  return out;
+}
+function history(m) {
+  const out = {};
+  for (const id of m.entity_ids) { out[id] = []; const s = S.states[id]; for (let t = +new Date(m.start_time); t < Date.now(); t += 24e5) { const off = id.startsWith("sensor.hobby") && Date.now() - t < 2 * 36e5; const now = id.startsWith("climate") ? s.attributes.current_temperature : id.startsWith("sensor.hobby") ? (id.endsWith("_h") ? 55 : 18) : Number(s.state); const v = wobble(id, now, t).toFixed(1); out[id].push(id.startsWith("climate") ? { s: "heat", a: { current_temperature: Number(v) }, lu: t / 1000 } : { s: off ? "unavailable" : v, lu: t / 1000 }); } }
+  return out;
+}
+
 const P = (id, name, w) => { S.states[`sensor.${id}`] = { entity_id: `sensor.${id}`, state: String(w), attributes: { friendly_name: name, device_class: "power", unit_of_measurement: "W" } }; };
 const NO_ENERGY = location.search.includes("ohneenergie");
 if (!NO_ENERGY) {
@@ -129,7 +146,7 @@ auto("robi_morgens", "Robi werktags um 10"); auto("robi_leer", "Robi: Staubbehä
 S.states["script.fruehjahrsputz"] = { entity_id: "script.fruehjahrsputz", state: "off", attributes: { friendly_name: "Frühjahrsputz" } };
 
 const WORDS = { on: "An", off: "Aus", heat: "Heizen", auto: "Automatik", idle: "Bereit", heating: "Heizt", playing: "Spielt", paused: "Pausiert", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", docked: "In der Station", cleaning: "Reinigt", returning: "Fährt zurück", open: "Offen", closed: "Geschlossen", quiet: "Leise", balanced: "Normal", turbo: "Turbo", max: "Maximal", eco: "Eco", home: "Zu Hause", not_home: "Unterwegs", sunny: "Sonnig", cloudy: "Bewölkt", partlycloudy: "Teilweise bewölkt", rainy: "Regen" };
-let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, head: {}, security: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
+let cfg = { rooms: {}, devices: {}, place: {}, vac: {}, zones: {}, energy: {}, head: {}, security: {}, climate: {}, meta: {}, ...JSON.parse(sessionStorage.getItem("demo") || "null") };
 const subs = new Set();
 const calls = (window.demoCalls = []);
 const el = document.createElement("raumwerk-panel");
@@ -157,7 +174,9 @@ const hass = {
       return null;
     }
     if (m.type === "energy/get_prefs") { if (NO_ENERGY || location.search.includes("nurleistung")) throw { code: "not_found", message: "No prefs" }; return PREFS; }
-    if (m.type === "recorder/statistics_during_period") return stats(m);
+    if (/^(recorder|history)/.test(m.type) && window.demoKaputt) throw { message: "Demo: keine Aufzeichnung" };
+    if (m.type === "history/history_during_period") return history(m);
+    if (m.type === "recorder/statistics_during_period") return m.types.includes("mean") ? climateStats(m) : stats(m);
     if (m.type === "camera/capabilities") return { frontend_stream_types: S.states[m.entity_id].attributes.demoTypes };
     if (m.type === "camera/webrtc/get_client_config") return { configuration: {} };
     if (m.type === "camera/webrtc/candidate") { rtc.pc.addIceCandidate(m.candidate).catch(() => {}); return null; }
